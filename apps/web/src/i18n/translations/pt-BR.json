@@ -1,6 +1,46 @@
 {
   "aba00bc39c08e837": ["Já adicionado em ", ["environments"]],
   "6b938dd7b55e7e27": ["Não disponível em ", ["environments"]],
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Coando",
+        "cogitating": "Cogitando",
+        "contemplating": "Contemplando",
+        "crafting": "Lapidando",
+        "deliberating": "Deliberando",
+        "distilling": "Destilando",
+        "fermenting": "Fermentando",
+        "hatching": "Chocando",
+        "ideating": "Idealizando",
+        "marinating": "Marinando",
+        "mulling": "Matutando",
+        "other": "Futucando",
+        "pondering": "Ponderando",
+        "puzzling": "Decifrando",
+        "reflecting": "Refletindo",
+        "scheming": "Tramando",
+        "simmering": "Apurando",
+        "sketching": "Rascunhando",
+        "untangling": "Desembaraçando",
+        "weaving": "Tecendo"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " em ", ["target"]],
+  "64083161f012ccf4": ["arquivos ", ["glob"], " em ", ["target"]],
+  "583d34b1b397e9d2": ["arquivos ", ["glob"]],
+  "3c4fac3281176e96": ["em ", ["target"]],
+  "191d679d77d4fa30": "Arquivo",
+  "2e3718dd7b3ae9c7": [
+    [
+      "action",
+      "select",
+      { "browser": "Usando o navegador", "command": "Executando comando", "create": "Criando arquivo", "device": "Usando o dispositivo", "edit": "Editando arquivos", "other": "Usando uma ferramenta", "read": "Lendo arquivos", "search": "Pesquisando", "tool": ["Usando ", ["tool"]], "update": "Atualizando o progresso" }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Aguardando a saída…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",
