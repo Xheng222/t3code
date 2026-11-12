@@ -152,8 +152,10 @@ export function startTimelinePositionRestore({
   const target = resolveTimelineOpeningTarget(rows, position, anchorLastUserMessage);
   const anchorsUserMessage = target !== null && position?.atEnd !== false;
   const index = target?.index ?? -1;
-  // Reading history or finding: follow lets go before the restore claims the viewport.
-  if (position?.atEnd === false || releaseForFind) viewport.navigate({ releasesFollow: true });
+  // Reading history, finding or opening at a message: follow lets go before the restore claims the
+  // viewport, or its layout follow pulls the view to the end between the restore's corrections.
+  if (position?.atEnd === false || releaseForFind || anchorsUserMessage)
+    viewport.navigate({ releasesFollow: true });
   const releaseScrollHold = viewport.holdProgrammaticScroll();
   const stop = () => {
     cancelled = true;
