@@ -2,16 +2,13 @@ import type { FileReadExcerpt } from "@t3tools/client-runtime/work-log/item-deta
 import { useGT } from "gt-react";
 import { memo } from "react";
 
-import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { cn } from "../../lib/utils";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
-  FileToolResultPath,
-  fileToolResultFrameClassName,
   fileToolResultGridClassName,
   fileToolResultLineNumberClassName,
   fileToolResultTextClassName,
 } from "./FileToolResult";
+import { HangingCodeLine, TimelineWindow } from "./TimelineWindow.fork";
 import {
   FILE_READ_HIGHLIGHT_CHUNK_SIZE,
   useFileReadHighlighting,
@@ -45,15 +42,11 @@ const FileReadCodeChunk = memo(function FileReadCodeChunk({
                 {lineStart + line}
               </span>
             ) : null}
-            <code className="block min-h-[1lh] font-mono whitespace-pre-wrap wrap-anywhere text-foreground/90">
-              {tokens
-                ? tokens.map((token) => (
-                    <span key={token.offset} style={{ color: token.color }}>
-                      {token.content}
-                    </span>
-                  ))
-                : text}
-            </code>
+            <HangingCodeLine
+              text={text}
+              tokens={tokens}
+              className="block min-h-[1lh] font-mono whitespace-pre-wrap wrap-anywhere text-foreground/90"
+            />
           </div>
         );
       })}
@@ -63,49 +56,23 @@ const FileReadCodeChunk = memo(function FileReadCodeChunk({
 
 export function FileReadResult({
   excerpt,
-  workspaceRoot,
+  windowKey,
 }: {
   readonly excerpt: FileReadExcerpt;
-  readonly workspaceRoot: string | undefined;
+  readonly windowKey: string;
 }) {
   const gt = useGT();
   const { attachViewport, highlighted } = useFileReadHighlighting(excerpt);
   const lineStart = excerpt.startLine;
-  const lineEnd = lineStart === null ? null : lineStart + excerpt.lines.length - 1;
-  const isSingleLine = lineStart === lineEnd;
   const chunkSize = FILE_READ_HIGHLIGHT_CHUNK_SIZE;
   const chunkCount = Math.ceil(excerpt.lines.length / chunkSize);
   return (
-    <section className={cn(fileToolResultFrameClassName, fileToolResultTextClassName)}>
-      <div className="flex min-w-0 items-baseline justify-between gap-2 border-b border-border/60 px-2.5 py-1.5">
-        <SharedTooltipTrigger
-          render={<span className="min-w-0" />}
-          label={excerpt.path}
-          variant="path"
+    <section aria-label={gt`File contents`} className={fileToolResultTextClassName}>
+      <TimelineWindow viewportRef={attachViewport} openKey={windowKey}>
+        <div
+          dir="ltr"
+          className={lineStart === null ? "grid grid-cols-1" : fileToolResultGridClassName}
         >
-          <FileToolResultPath
-            path={formatWorkspaceRelativePath(excerpt.path, workspaceRoot)}
-            keepFileName
-          />
-        </SharedTooltipTrigger>
-        {lineStart !== null && lineEnd !== null ? (
-          <span className="shrink-0 text-muted-foreground tabular-nums">
-            <span aria-hidden>{isSingleLine ? `L${lineStart}` : `L${lineStart}-${lineEnd}`}</span>
-            <span className="sr-only">
-              {isSingleLine ? gt`Line ${{ lineStart }}` : gt`Lines ${{ lineStart }}–${{ lineEnd }}`}
-            </span>
-          </span>
-        ) : null}
-      </div>
-      <div
-        ref={attachViewport}
-        role="region"
-        aria-label={gt`File contents`}
-        tabIndex={0}
-        dir="ltr"
-        className="max-h-64 cursor-text overflow-auto overscroll-contain rounded-b-md px-2.5 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-      >
-        <div className={lineStart === null ? "grid grid-cols-1" : fileToolResultGridClassName}>
           {Array.from({ length: chunkCount }, (_, index) => (
             <FileReadCodeChunk
               key={index}
@@ -116,9 +83,9 @@ export function FileReadResult({
             />
           ))}
         </div>
-      </div>
+      </TimelineWindow>
       {excerpt.note ? (
-        <p className="wrap-anywhere whitespace-pre-wrap border-t border-border/60 px-2.5 py-1.5 text-muted-foreground">
+        <p className="mt-1 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
           {excerpt.note}
         </p>
       ) : null}
