@@ -1,6 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { WorkLogDetails, WorkLogIcon, WorkLogRow } from "./WorkLog";
+import { TimelineDisclosure, TimelineDisclosureIndicator } from "./timelineMotion.fork";
 import {
   getQuestionAnswerHistory,
   getQuestionTextPreview,
@@ -40,13 +41,7 @@ import { McpSignInAction } from "./McpSignInAction";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
 import * as DateTime from "effect/DateTime";
-import {
-  ChevronRightIcon,
-  CircleAlertIcon,
-  ExternalLinkIcon,
-  XIcon,
-  RotateCcwIcon,
-} from "lucide-react";
+import { CircleAlertIcon, ExternalLinkIcon, XIcon, RotateCcwIcon } from "lucide-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { Button, InlineButton } from "../ui/button";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -518,6 +513,20 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         },
       }
     : undefined;
+  // Find searches the answer while the row is closed, so it stays mounted outside the disclosure.
+  // The toggle reads refs, so the reveal listener is made when React attaches the element.
+  const questionAnswer = workEntry.questionAnswer ? (
+    <QuestionAnswerHistory
+      answer={workEntry.questionAnswer}
+      questions={userInputRequestQuestions(workEntry.structuredPayload)}
+      hidden={!expanded}
+      revealRef={(element) =>
+        findRevealRef(() => {
+          if (!expanded) toggleExpanded();
+        })(element)
+      }
+    />
+  ) : null;
 
   return (
     <WorkLogRow
@@ -651,88 +660,80 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               )}
               aria-hidden
             >
-              <ChevronRightIcon
-                className={cn(
-                  "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
-                  expanded && "rotate-90",
-                )}
+              <TimelineDisclosureIndicator
+                expanded={expanded}
+                className="size-3 text-icon-muted opacity-70"
               />
             </span>
           ) : null}
         </>
       }
     >
-      {expanded && viewedImage && threadRef ? (
-        <WorkLogDetails kind="media">
-          <ChatMarkdownAssetImage
-            environmentId={threadRef.environmentId}
-            resource={viewedImage.resource}
-            alt={viewedImage.alt}
-            srcFragment={viewedImage.srcFragment}
-            workspaceRoot={workspaceRoot}
-            maxHeightRem={16}
-            onImageExpand={expandImage}
-          />
-        </WorkLogDetails>
-      ) : null}
-      {(expanded || ctx.findActive) && workEntry.questionAnswer ? (
-        <QuestionAnswerHistory
-          answer={workEntry.questionAnswer}
-          questions={userInputRequestQuestions(workEntry.structuredPayload)}
-          hidden={!expanded}
-          revealRef={findRevealRef(() => {
-            if (!expanded) toggleExpanded();
-          })}
-        />
-      ) : null}
-      {expanded &&
-      !labelOnly &&
-      !workEntry.questionAnswer &&
-      canExpandProjectedItem &&
-      (expandedBody ||
-        fallbackCommand ||
-        showsPlainToolOutput ||
-        (workEntry.projectedItem && plainOutput === undefined)) ? (
-        <WorkLogDetails kind={item?.type === "file_change" ? "compact-panel" : "panel"}>
-          {fallbackCommand ? (
-            <ToolCallBody
-              command={fallbackCommand}
-              output={workEntry.detail ?? null}
-              images={[]}
-              environmentId={ctx.activeThreadEnvironmentId}
-              pending={false}
-              error={null}
-              empty
-              running={workEntry.toolLifecycleStatus === "inProgress"}
-            />
-          ) : workEntry.projectedItem && plainOutput === undefined ? (
-            <V2ItemInspector
-              projectedItem={workEntry.projectedItem}
-              environmentId={ctx.activeThreadEnvironmentId}
-              cwd={ctx.markdownCwd}
+      <TimelineDisclosure open={expanded}>
+        {expanded && viewedImage && threadRef ? (
+          <WorkLogDetails kind="media">
+            <ChatMarkdownAssetImage
+              environmentId={threadRef.environmentId}
+              resource={viewedImage.resource}
+              alt={viewedImage.alt}
+              srcFragment={viewedImage.srcFragment}
               workspaceRoot={workspaceRoot}
-              onOpenToolDiff={ctx.onOpenToolDiff}
+              maxHeightRem={16}
               onImageExpand={expandImage}
-              source={ctx.turnItemSource}
-              rowLabel={previewText}
             />
-          ) : showsPlainToolOutput && workEntry.projectedItem ? (
-            <FetchedToolOutput
-              projectedItem={workEntry.projectedItem}
-              environmentId={ctx.activeThreadEnvironmentId}
-              fileRead={fileRead}
-              cwd={ctx.markdownCwd ?? workspaceRoot}
-              workspaceRoot={workspaceRoot}
-              fallbackBody={plainBody}
-              onImageExpand={expandImage}
-              source={ctx.turnItemSource}
-              showsViewedImage={Boolean(viewedImage)}
-            />
-          ) : (
-            plainBody
-          )}
-        </WorkLogDetails>
-      ) : null}
+          </WorkLogDetails>
+        ) : null}
+        {expanded ? questionAnswer : null}
+        {expanded &&
+        !labelOnly &&
+        !workEntry.questionAnswer &&
+        canExpandProjectedItem &&
+        (expandedBody ||
+          fallbackCommand ||
+          showsPlainToolOutput ||
+          (workEntry.projectedItem && plainOutput === undefined)) ? (
+          <WorkLogDetails kind={item?.type === "file_change" ? "compact-panel" : "panel"}>
+            {fallbackCommand ? (
+              <ToolCallBody
+                command={fallbackCommand}
+                output={workEntry.detail ?? null}
+                images={[]}
+                environmentId={ctx.activeThreadEnvironmentId}
+                pending={false}
+                error={null}
+                empty
+                running={workEntry.toolLifecycleStatus === "inProgress"}
+              />
+            ) : workEntry.projectedItem && plainOutput === undefined ? (
+              <V2ItemInspector
+                projectedItem={workEntry.projectedItem}
+                environmentId={ctx.activeThreadEnvironmentId}
+                cwd={ctx.markdownCwd}
+                workspaceRoot={workspaceRoot}
+                onOpenToolDiff={ctx.onOpenToolDiff}
+                onImageExpand={expandImage}
+                source={ctx.turnItemSource}
+                rowLabel={previewText}
+              />
+            ) : showsPlainToolOutput && workEntry.projectedItem ? (
+              <FetchedToolOutput
+                projectedItem={workEntry.projectedItem}
+                environmentId={ctx.activeThreadEnvironmentId}
+                fileRead={fileRead}
+                cwd={ctx.markdownCwd ?? workspaceRoot}
+                workspaceRoot={workspaceRoot}
+                fallbackBody={plainBody}
+                onImageExpand={expandImage}
+                source={ctx.turnItemSource}
+                showsViewedImage={Boolean(viewedImage)}
+              />
+            ) : (
+              plainBody
+            )}
+          </WorkLogDetails>
+        ) : null}
+      </TimelineDisclosure>
+      {!expanded && ctx.findActive ? questionAnswer : null}
     </WorkLogRow>
   );
 }
