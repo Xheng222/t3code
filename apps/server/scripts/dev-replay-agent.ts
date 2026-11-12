@@ -49,6 +49,12 @@ const FIXTURES = "../testkit/fixtures";
 export const SCENARIOS = [
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
   {
+    id: "turn-review",
+    name: "Turn review (slow)",
+    file: "./dev-replay/turn_review_transcript.fork.ndjson",
+    delayMultiplier: 3,
+  },
+  {
     id: "todo-list",
     name: "Plan and reads",
     file: `${FIXTURES}/todo_list/registry_transcript.ndjson`,
@@ -225,6 +231,7 @@ function runAgent(): void {
     readonly id: string;
     readonly name: string;
     readonly file: string;
+    readonly delayMultiplier?: number;
   }> = PROTOCOL_V2 ? V2_SCENARIOS : SCENARIOS;
   const defaultScenario = scenarios[0]!;
   const turnsByScenario = new Map<string, ReadonlyArray<ReplayTurn>>();
@@ -269,8 +276,16 @@ function runAgent(): void {
         resolve();
       });
     });
-  const sleep = (ms: number, signal: AbortSignal, maxMs = MAX_RECORDED_DELAY_MS) =>
-    untilAbort(new Promise((resolve) => setTimeout(resolve, Math.min(ms, maxMs))), signal);
+  const sleep = (
+    ms: number,
+    signal: AbortSignal,
+    maxMs = MAX_RECORDED_DELAY_MS,
+    delayMultiplier = 1,
+  ) =>
+    untilAbort(
+      new Promise((resolve) => setTimeout(resolve, Math.min(ms, maxMs) * delayMultiplier)),
+      signal,
+    );
 
   const playTurn = async (
     sessionId: string,
@@ -279,10 +294,13 @@ function runAgent(): void {
     live: { readonly sessionId: string; readonly workspace: string; readonly turnKey: string },
     maxDelayMs = MAX_RECORDED_DELAY_MS,
   ): Promise<"cancelled" | undefined> => {
+    const { model } = sessions.get(sessionId)!;
+    const delayMultiplier =
+      scenarios.find((candidate) => candidate.id === model)?.delayMultiplier ?? 1;
     for (const recorded of frames) {
       const frame = materialize(recorded.frame, live) as LogicalFrame;
       if (frame.kind === "request") {
-        await sleep(recorded.afterMs ?? FRAME_DELAY_MS, signal, maxDelayMs);
+        await sleep(recorded.afterMs ?? FRAME_DELAY_MS, signal, maxDelayMs, delayMultiplier);
         if (signal.aborted) return;
         const id = nextAgentRequestId++;
         let answer: unknown;
@@ -319,7 +337,7 @@ function runAgent(): void {
       const firstDelay = recorded.afterMs ?? (text === undefined ? FRAME_DELAY_MS : CHUNK_DELAY_MS);
       const chunks = text === undefined ? [undefined] : streamChunks(text);
       for (const [index, chunk] of chunks.entries()) {
-        await sleep(index === 0 ? firstDelay : CHUNK_DELAY_MS, signal, maxDelayMs);
+        await sleep(index === 0 ? firstDelay : CHUNK_DELAY_MS, signal, maxDelayMs, delayMultiplier);
         if (signal.aborted) return;
         send({
           method: frame.method,
