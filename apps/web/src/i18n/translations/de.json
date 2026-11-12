@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Braut etwas zusammen",
+        "cogitating": "Grübelt",
+        "contemplating": "Kontempliert",
+        "crafting": "Feilt",
+        "deliberating": "Wägt ab",
+        "distilling": "Destilliert",
+        "fermenting": "Gärt",
+        "hatching": "Brütet",
+        "ideating": "Sammelt Ideen",
+        "marinating": "Mariniert",
+        "mulling": "Wälzt Gedanken",
+        "other": "Knobelt",
+        "pondering": "Sinniert",
+        "puzzling": "Tüftelt",
+        "reflecting": "Reflektiert",
+        "scheming": "Heckt etwas aus",
+        "simmering": "Köchelt",
+        "sketching": "Skizziert",
+        "untangling": "Entwirrt",
+        "weaving": "Webt"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " in ", ["target"]],
+  "64083161f012ccf4": ["Dateien ", ["glob"], " in ", ["target"]],
+  "583d34b1b397e9d2": ["Dateien ", ["glob"]],
+  "3c4fac3281176e96": ["in ", ["target"]],
+  "191d679d77d4fa30": "Datei",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Verwendet Browser",
+        "command": "Führt Befehl aus",
+        "device": "Verwendet Gerät",
+        "edit": "Bearbeitet Dateien",
+        "other": "Verwendet ein Tool",
+        "read": "Liest Dateien",
+        "search": "Sucht",
+        "tool": ["Verwendet ", ["tool"]],
+        "update": "Aktualisiert Fortschritt"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Browsernutzung abgelehnt",
+        "command": "Ausführen des Befehls abgelehnt",
+        "device": "Gerätenutzung abgelehnt",
+        "edit": "Bearbeiten von Dateien abgelehnt",
+        "other": "Toolnutzung abgelehnt",
+        "read": "Lesen von Dateien abgelehnt",
+        "search": "Suche abgelehnt",
+        "tool": ["Verwendung von ", ["tool"], " abgelehnt"],
+        "update": "Fortschrittsaktualisierung abgelehnt"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Browsernutzung abgebrochen",
+        "command": "Ausführen des Befehls abgebrochen",
+        "device": "Gerätenutzung abgebrochen",
+        "edit": "Bearbeiten von Dateien abgebrochen",
+        "other": "Toolnutzung abgebrochen",
+        "read": "Lesen von Dateien abgebrochen",
+        "search": "Suche abgebrochen",
+        "tool": ["Verwendung von ", ["tool"], " abgebrochen"],
+        "update": "Fortschrittsaktualisierung abgebrochen"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Wartet darauf, den Browser zu verwenden",
+        "command": "Wartet darauf, einen Befehl auszuführen",
+        "device": "Wartet darauf, das Gerät zu verwenden",
+        "edit": "Wartet darauf, Dateien zu bearbeiten",
+        "other": "Wartet darauf, ein Tool zu verwenden",
+        "read": "Wartet darauf, Dateien zu lesen",
+        "search": "Wartet darauf, zu suchen",
+        "tool": ["Wartet darauf, ", ["tool"], " zu verwenden"],
+        "update": "Wartet darauf, den Fortschritt zu aktualisieren"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Wartet auf Ausgabe…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

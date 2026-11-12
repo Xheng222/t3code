@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "正在酝酿",
+        "cogitating": "正在思忖",
+        "contemplating": "正在沉思",
+        "crafting": "正在雕琢",
+        "deliberating": "正在斟酌",
+        "distilling": "正在提炼",
+        "fermenting": "正在发酵",
+        "hatching": "正在孵化",
+        "ideating": "正在构思",
+        "marinating": "正在入味",
+        "mulling": "正在掂量",
+        "other": "正在捣鼓",
+        "pondering": "正在琢磨",
+        "puzzling": "正在推敲",
+        "reflecting": "正在反思",
+        "scheming": "正在盘算",
+        "simmering": "正在慢炖",
+        "sketching": "正在勾勒",
+        "untangling": "正在梳理",
+        "weaving": "正在编织"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["target"], " 中的 ", ["query"]],
+  "64083161f012ccf4": [["target"], " 中的文件 ", ["glob"]],
+  "583d34b1b397e9d2": ["文件 ", ["glob"]],
+  "3c4fac3281176e96": ["在 ", ["target"], " 中"],
+  "191d679d77d4fa30": "文件",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "正在使用浏览器",
+        "command": "正在运行命令",
+        "device": "正在使用设备",
+        "edit": "正在编辑文件",
+        "other": "正在使用工具",
+        "read": "正在读取文件",
+        "search": "正在搜索",
+        "tool": ["正在使用 ", ["tool"]],
+        "update": "正在更新进度"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "已拒绝使用浏览器",
+        "command": "已拒绝运行命令",
+        "device": "已拒绝使用设备",
+        "edit": "已拒绝编辑文件",
+        "other": "已拒绝使用工具",
+        "read": "已拒绝读取文件",
+        "search": "已拒绝搜索",
+        "tool": ["已拒绝使用 ", ["tool"]],
+        "update": "已拒绝更新进度"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "已停止使用浏览器",
+        "command": "已停止运行命令",
+        "device": "已停止使用设备",
+        "edit": "已停止编辑文件",
+        "other": "已停止使用工具",
+        "read": "已停止读取文件",
+        "search": "已停止搜索",
+        "tool": ["已停止使用 ", ["tool"]],
+        "update": "已停止更新进度"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "正在等待使用浏览器",
+        "command": "正在等待运行命令",
+        "device": "正在等待使用设备",
+        "edit": "正在等待编辑文件",
+        "other": "正在等待使用工具",
+        "read": "正在等待读取文件",
+        "search": "正在等待搜索",
+        "tool": ["正在等待使用 ", ["tool"]],
+        "update": "正在等待更新进度"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "正在等待输出…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

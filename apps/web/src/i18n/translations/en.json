@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Brewing",
+        "cogitating": "Cogitating",
+        "contemplating": "Contemplating",
+        "crafting": "Crafting",
+        "deliberating": "Deliberating",
+        "distilling": "Distilling",
+        "fermenting": "Fermenting",
+        "hatching": "Hatching",
+        "ideating": "Ideating",
+        "marinating": "Marinating",
+        "mulling": "Mulling",
+        "other": "Noodling",
+        "pondering": "Pondering",
+        "puzzling": "Puzzling",
+        "reflecting": "Reflecting",
+        "scheming": "Scheming",
+        "simmering": "Simmering",
+        "sketching": "Sketching",
+        "untangling": "Untangling",
+        "weaving": "Weaving"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " in ", ["target"]],
+  "64083161f012ccf4": ["files ", ["glob"], " in ", ["target"]],
+  "583d34b1b397e9d2": ["files ", ["glob"]],
+  "3c4fac3281176e96": ["in ", ["target"]],
+  "191d679d77d4fa30": "File",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Using browser",
+        "command": "Running command",
+        "device": "Using device",
+        "edit": "Editing files",
+        "other": "Using tool",
+        "read": "Reading files",
+        "search": "Searching",
+        "tool": ["Using ", ["tool"]],
+        "update": "Updating progress"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Declined to use browser",
+        "command": "Declined to run command",
+        "device": "Declined to use device",
+        "edit": "Declined to edit files",
+        "other": "Declined to use tool",
+        "read": "Declined to read files",
+        "search": "Declined to search",
+        "tool": ["Declined to use ", ["tool"]],
+        "update": "Declined to update progress"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Stopped using browser",
+        "command": "Stopped running command",
+        "device": "Stopped using device",
+        "edit": "Stopped editing files",
+        "other": "Stopped using tool",
+        "read": "Stopped reading files",
+        "search": "Stopped searching",
+        "tool": ["Stopped using ", ["tool"]],
+        "update": "Stopped updating progress"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Waiting to use browser",
+        "command": "Waiting to run command",
+        "device": "Waiting to use device",
+        "edit": "Waiting to edit files",
+        "other": "Waiting to use tool",
+        "read": "Waiting to read files",
+        "search": "Waiting to search",
+        "tool": ["Waiting to use ", ["tool"]],
+        "update": "Waiting to update progress"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Waiting for output…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

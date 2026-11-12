@@ -534,7 +534,7 @@ it("consumes bare Escape when dismissing a live citation before stopping the run
   function Citation({ active }: { active: boolean }) {
     const { target, positioning, onListLoad } = useAssistantCitationTarget({
       request: active ? request : null,
-      phase: active ? { _tag: "ready", rowId: "row-1" } : null,
+      failed: false,
       viewport: null,
       onManualNavigation: () => {},
     });
