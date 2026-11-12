@@ -32,7 +32,14 @@ describe("splitMarkdownBlocks", () => {
     "> quote\n\n> another quote\n\n> [!NOTE]\n> alert",
     "| a | b |\n| - | - |\n| 1 | 2 |\n\nAfter the table.",
     "para\n\n    indented code\n\nnext",
+    "para\n~~~ts\nconst a = 1;\n~~~\nnext",
+    "| a | b |\n| - | - |\n~~~ts\nx\n~~~",
+    "> quote\n~~~ts\nx\n~~~",
+    "- list\n~~~ts\nx\n~~~",
+    "para\n```bad`info\ncode\n```",
+    '~~~ts title="a.ts"\n\nconst a = `x`;\n  ~~~~ \n\nDone.',
     "Setext\n===\n\nnext\n---\n\n- [ ] task\n- [x] done",
+    "```\nx\n```\n﻿★ Insight ───\nThe note\n───",
     "intro\n\n★ Insight ─────\nfirst\n\n```\n─────\n```\n\n- point\n─────\n\nafter\n\n`★ Insight ─────`\nsecond\n`─────`\n\nend",
     "\\[\nx\n\ny\n\\]",
     "> quote\n★ Insight ───\n\n  ★ Insight ───\n───\n\noutside",
@@ -63,7 +70,8 @@ describe("splitMarkdownBlocks", () => {
   it("splits only between closed blocks", () => {
     expect(splitMarkdownBlocks("a\n\n```\nb\n\nc\n```\n\n- d\n\n- e\n\nf")).toEqual([
       "a\n\n",
-      "```\nb\n\nc\n```\n\n- d\n\n- e\n\n",
+      "```\nb\n\nc\n```\n\n",
+      "- d\n\n- e\n\n",
       "f",
     ]);
     expect(splitMarkdownBlocks("a\n\n---\n\nb")).toEqual(["a\n\n", "---\n\n", "b"]);
