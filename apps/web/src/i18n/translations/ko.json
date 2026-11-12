@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "우려내는 중",
+        "cogitating": "사색 중",
+        "contemplating": "묵상 중",
+        "crafting": "공들이는 중",
+        "deliberating": "심사숙고 중",
+        "distilling": "증류 중",
+        "fermenting": "발효 중",
+        "hatching": "부화 중",
+        "ideating": "구상 중",
+        "marinating": "재우는 중",
+        "mulling": "곱씹는 중",
+        "other": "만지작거리는 중",
+        "pondering": "숙고 중",
+        "puzzling": "궁리 중",
+        "reflecting": "성찰 중",
+        "scheming": "계획 꾸미는 중",
+        "simmering": "뭉근히 끓이는 중",
+        "sketching": "스케치 중",
+        "untangling": "실타래 푸는 중",
+        "weaving": "엮는 중"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["target"], "에서 ", ["query"]],
+  "64083161f012ccf4": [["target"], "의 파일 ", ["glob"]],
+  "583d34b1b397e9d2": ["파일 ", ["glob"]],
+  "3c4fac3281176e96": [["target"], "에서"],
+  "191d679d77d4fa30": "파일",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "브라우저 사용 중",
+        "command": "명령 실행 중",
+        "device": "기기 사용 중",
+        "edit": "파일 편집 중",
+        "other": "도구 사용 중",
+        "read": "파일 읽는 중",
+        "search": "검색 중",
+        "tool": [["tool"], " 사용 중"],
+        "update": "진행 상황 업데이트 중"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "브라우저 사용 거부됨",
+        "command": "명령 실행 거부됨",
+        "device": "기기 사용 거부됨",
+        "edit": "파일 편집 거부됨",
+        "other": "도구 사용 거부됨",
+        "read": "파일 읽기 거부됨",
+        "search": "검색 거부됨",
+        "tool": [["tool"], " 사용 거부됨"],
+        "update": "진행 상황 업데이트 거부됨"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "브라우저 사용 중지됨",
+        "command": "명령 실행 중지됨",
+        "device": "기기 사용 중지됨",
+        "edit": "파일 편집 중지됨",
+        "other": "도구 사용 중지됨",
+        "read": "파일 읽기 중지됨",
+        "search": "검색 중지됨",
+        "tool": [["tool"], " 사용 중지됨"],
+        "update": "진행 상황 업데이트 중지됨"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "브라우저 사용 대기 중",
+        "command": "명령 실행 대기 중",
+        "device": "기기 사용 대기 중",
+        "edit": "파일 편집 대기 중",
+        "other": "도구 사용 대기 중",
+        "read": "파일 읽기 대기 중",
+        "search": "검색 대기 중",
+        "tool": [["tool"], " 사용 대기 중"],
+        "update": "진행 상황 업데이트 대기 중"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "출력을 기다리는 중…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

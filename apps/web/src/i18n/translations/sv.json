@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Brygger",
+        "cogitating": "Grubblar",
+        "contemplating": "Begrundar",
+        "crafting": "Finslipar",
+        "deliberating": "Överväger",
+        "distilling": "Destillerar",
+        "fermenting": "Jäser",
+        "hatching": "Kläcker",
+        "ideating": "Spånar",
+        "marinating": "Marinerar",
+        "mulling": "Ältar",
+        "other": "Pysslar",
+        "pondering": "Funderar",
+        "puzzling": "Klurar",
+        "reflecting": "Reflekterar",
+        "scheming": "Smider planer",
+        "simmering": "Puttrar",
+        "sketching": "Skissar",
+        "untangling": "Reder ut",
+        "weaving": "Väver"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " i ", ["target"]],
+  "64083161f012ccf4": ["filer ", ["glob"], " i ", ["target"]],
+  "583d34b1b397e9d2": ["filer ", ["glob"]],
+  "3c4fac3281176e96": ["i ", ["target"]],
+  "191d679d77d4fa30": "Fil",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Använder webbläsaren",
+        "command": "Kör kommando",
+        "device": "Använder enheten",
+        "edit": "Redigerar filer",
+        "other": "Använder ett verktyg",
+        "read": "Läser filer",
+        "search": "Söker",
+        "tool": ["Använder ", ["tool"]],
+        "update": "Uppdaterar förloppet"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Avböjde att använda webbläsaren",
+        "command": "Avböjde att köra kommandot",
+        "device": "Avböjde att använda enheten",
+        "edit": "Avböjde att redigera filer",
+        "other": "Avböjde att använda ett verktyg",
+        "read": "Avböjde att läsa filer",
+        "search": "Avböjde att söka",
+        "tool": ["Avböjde att använda ", ["tool"]],
+        "update": "Avböjde att uppdatera förloppet"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Slutade använda webbläsaren",
+        "command": "Slutade köra kommandot",
+        "device": "Slutade använda enheten",
+        "edit": "Slutade redigera filer",
+        "other": "Slutade använda ett verktyg",
+        "read": "Slutade läsa filer",
+        "search": "Slutade söka",
+        "tool": ["Slutade använda ", ["tool"]],
+        "update": "Slutade uppdatera förloppet"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Väntar på att använda webbläsaren",
+        "command": "Väntar på att köra kommandot",
+        "device": "Väntar på att använda enheten",
+        "edit": "Väntar på att redigera filer",
+        "other": "Väntar på att använda ett verktyg",
+        "read": "Väntar på att läsa filer",
+        "search": "Väntar på att söka",
+        "tool": ["Väntar på att använda ", ["tool"]],
+        "update": "Väntar på att uppdatera förloppet"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Väntar på utdata…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",
