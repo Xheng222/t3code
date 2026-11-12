@@ -898,7 +898,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   );
 }
 
-function QuestionAnswerHistory({
+export function QuestionAnswerHistory({
   answer,
   questions,
 }: {

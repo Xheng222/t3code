@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Warzy coś",
+        "cogitating": "Rozmyśla",
+        "contemplating": "Kontempluje",
+        "crafting": "Dopracowuje",
+        "deliberating": "Waży argumenty",
+        "distilling": "Destyluje",
+        "fermenting": "Fermentuje",
+        "hatching": "Wykluwa pomysł",
+        "ideating": "Zbiera pomysły",
+        "marinating": "Marynuje",
+        "mulling": "Przemyśliwuje",
+        "other": "Kombinuje",
+        "pondering": "Rozważa",
+        "puzzling": "Główkuje",
+        "reflecting": "Zastanawia się",
+        "scheming": "Knuje",
+        "simmering": "Gotuje się powoli",
+        "sketching": "Szkicuje",
+        "untangling": "Rozplątuje",
+        "weaving": "Tka"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " w ", ["target"]],
+  "64083161f012ccf4": ["pliki ", ["glob"], " w ", ["target"]],
+  "583d34b1b397e9d2": ["pliki ", ["glob"]],
+  "3c4fac3281176e96": ["w ", ["target"]],
+  "191d679d77d4fa30": "Plik",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Używanie przeglądarki",
+        "command": "Uruchamianie polecenia",
+        "device": "Używanie urządzenia",
+        "edit": "Edytowanie plików",
+        "other": "Używanie narzędzia",
+        "read": "Odczytywanie plików",
+        "search": "Wyszukiwanie",
+        "tool": ["Używanie ", ["tool"]],
+        "update": "Aktualizowanie postępu"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Odmówiono użycia przeglądarki",
+        "command": "Odmówiono uruchomienia polecenia",
+        "device": "Odmówiono użycia urządzenia",
+        "edit": "Odmówiono edycji plików",
+        "other": "Odmówiono użycia narzędzia",
+        "read": "Odmówiono odczytu plików",
+        "search": "Odmówiono wyszukiwania",
+        "tool": ["Odmówiono użycia ", ["tool"]],
+        "update": "Odmówiono aktualizacji postępu"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Zatrzymano używanie przeglądarki",
+        "command": "Zatrzymano uruchamianie polecenia",
+        "device": "Zatrzymano używanie urządzenia",
+        "edit": "Zatrzymano edycję plików",
+        "other": "Zatrzymano używanie narzędzia",
+        "read": "Zatrzymano odczyt plików",
+        "search": "Zatrzymano wyszukiwanie",
+        "tool": ["Zatrzymano używanie ", ["tool"]],
+        "update": "Zatrzymano aktualizowanie postępu"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Oczekiwanie na użycie przeglądarki",
+        "command": "Oczekiwanie na uruchomienie polecenia",
+        "device": "Oczekiwanie na użycie urządzenia",
+        "edit": "Oczekiwanie na edycję plików",
+        "other": "Oczekiwanie na użycie narzędzia",
+        "read": "Oczekiwanie na odczyt plików",
+        "search": "Oczekiwanie na wyszukiwanie",
+        "tool": ["Oczekiwanie na użycie ", ["tool"]],
+        "update": "Oczekiwanie na aktualizację postępu"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Oczekiwanie na dane wyjściowe…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

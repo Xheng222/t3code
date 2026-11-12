@@ -22,6 +22,7 @@ import { type LegendListRef } from "@legendapp/list/react";
 import {
   createRef,
   Profiler,
+  StrictMode,
   useRef,
   useState,
   type ComponentProps,
@@ -380,6 +381,7 @@ describe("MessagesTimeline work rows", () => {
           <MessagesTimeline {...props} timelineEntries={entries} />
         </RegistryContext>,
       );
+      await screen.getByRole("button", { name: /^Read 1 thread/ }).click();
       await expect
         .element(screen.getByRole("link", { name: "Recorded title" }))
         .toHaveAttribute("href", href);
@@ -399,6 +401,27 @@ describe("MessagesTimeline work rows", () => {
       }
     },
   );
+
+  it.each([13, 20])("opens every tool of a long group in place (%i tools)", async (count) => {
+    await using screen = await renderTimeline(
+      Array.from({ length: count }, (_, index) =>
+        work(`tool-${index}`, {
+          tone: "tool",
+          itemType: "dynamic_tool",
+          label: `Tool ${index}`,
+          toolLifecycleStatus: "completed",
+        }),
+      ),
+    );
+    await click(
+      screen.container.querySelector<HTMLElement>('[data-timeline-row-kind="work-toggle"] button')!,
+    );
+    // Process groups open their tools as timeline rows rather than in a capped scroller.
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll("[data-work-entry-id]")).toHaveLength(count),
+    );
+    expect(screen.container.querySelector("[data-tool-group-scroll]")).toBeNull();
+  });
 
   it("keeps following a streaming turn after a heading is expanded at the bottom", async () => {
     const props = { ...baseProps(), isWorking: true };
@@ -433,7 +456,8 @@ describe("MessagesTimeline work rows", () => {
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    // The fold also holds the turn's earlier reply, so smooth follow crosses thousands of pixels.
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2), { timeout: 3_000 });
   });
 
   it.each(["delegated", "legacy", "missing"] as const)(
@@ -553,7 +577,8 @@ describe("MessagesTimeline work rows", () => {
       { workspaceRoot: "/repo" },
     );
     screen.container.style.width = "390px";
-    const toggle = screen.button(/^Read .*worker\.ts/);
+    await click(screen.button(/^Read 1 file/));
+    const toggle = await vi.waitFor(() => screen.button(/worker\.ts/));
     await click(toggle);
     const output = await vi.waitFor(() => {
       const region = screen.container.querySelector<HTMLElement>('[aria-label="File contents"]');
@@ -623,7 +648,8 @@ describe("MessagesTimeline work rows", () => {
       }),
       { workspaceRoot: "/repo", markdownCwd: "/worktrees/feature" },
     );
-    const toggle = screen.button(/^Read .*missing\.txt/);
+    await click(screen.button(/^Read 1 file/));
+    const toggle = await vi.waitFor(() => screen.button(/missing\.txt/));
     await click(toggle);
     const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
     await vi.waitFor(() => {
@@ -675,7 +701,11 @@ describe("MessagesTimeline work rows", () => {
         }),
         { workspaceRoot: "/repo" },
       );
-      const toggle = screen.button(/^Read /);
+      await click(screen.button(/^Read 1 file/));
+      const fileName = path.slice(path.lastIndexOf("/") + 1);
+      const toggle = await vi.waitFor(() =>
+        screen.button(new RegExp(fileName.replace(".", "[.]"))),
+      );
       await click(toggle);
       const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
       const region = details?.querySelector('[aria-label="File contents"]');
@@ -1086,6 +1116,58 @@ const CITATION_REQUEST = {
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
 
 describe("MessagesTimeline citations", () => {
+  it("lands a citation present at mount under StrictMode, then presents turns normally", async () => {
+    const props = baseProps();
+    const ui = (later: Entry[] = []) => (
+      <StrictMode>
+        <MessagesTimeline
+          {...props}
+          isWorking={later.length > 0}
+          runlessWorkActive={later.length > 0}
+          timelineEntries={[
+            message("A question", {}, "question"),
+            message("the cited answer", { role: "assistant" }, "cited"),
+            ...later,
+          ]}
+          citationRequest={CITATION_REQUEST}
+          citationHistory={{ _tag: "found" }}
+        />
+      </StrictMode>
+    );
+    // The test router mounts route content without StrictMode's effect replay.
+    await using screen = await renderElement(ui(), { router: false });
+    // StrictMode replays effect cleanups on mount; the activation must survive them.
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-citation-highlighted]")?.textContent).toContain(
+        "the cited answer",
+      ),
+    );
+    // The citation stays in the URL after it lands; a streaming reply holds the work after it again.
+    await screen.rerender(
+      ui([
+        message("Still streaming", { role: "assistant", streaming: true }, "next-reply"),
+        work("later-command", {
+          command: "echo later",
+          label: "Ran echo",
+          tone: "tool",
+          itemType: "command_execution",
+          toolLifecycleStatus: "inProgress",
+          projectedItem: v2Item("command_execution", {
+            input: "echo later",
+            output: "",
+            status: "running",
+          }),
+        }),
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(
+        screen.container.querySelector('[data-timeline-row-id="entry-next-reply"]'),
+      ).not.toBeNull(),
+    );
+    expect(screen.text()).not.toContain("echo later");
+  });
+
   it("moves focus to the cited response so screen readers follow it", async () => {
     await using _screen = await renderTimeline(
       [
@@ -2286,10 +2368,20 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
       isWorking={false}
     />,
   );
+  // Settled process groups stay closed until they are opened.
+  const processGroupToggle = () =>
+    vi.waitFor(() => {
+      const button = screen.container.querySelector<HTMLElement>(
+        '[data-timeline-row-kind="work-toggle"] button',
+      );
+      expect(button).not.toBeNull();
+      return button!;
+    });
   await expect.element(screen.getByText("The provider stopped this turn.")).toBeVisible();
   expect(screen.container.querySelector('[data-work-entry-id="cmd-before-error"]')).toBeNull();
 
   await click(screen.button(/^Worked/));
+  await click(await processGroupToggle());
   await vi.waitFor(() => {
     const row = screen.container.querySelector('[data-work-entry-id="cmd-before-error"]');
     expect(row).not.toBeNull();
@@ -2356,6 +2448,7 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
       isWorking={false}
     />,
   );
+  await click(await processGroupToggle());
   await vi.waitFor(() => {
     const row = screen.container.querySelector('[data-work-entry-id="cmd-trailing-running"]');
     expect(row).not.toBeNull();
