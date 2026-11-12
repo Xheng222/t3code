@@ -298,6 +298,17 @@ export function useQuietThreadProjection(
   );
 }
 
+/** One field of the quiet structure; re-renders only when the selected value changes. */
+export function useQuietThreadProjectionSelector<A>(
+  ref: ScopedThreadRef | null,
+  select: (thread: EnvironmentThreadStructure | null) => A,
+): A {
+  return useAtomValue(
+    ref === null ? EMPTY_THREAD_PROJECTION_ATOM : environmentThreadDetails.quietThreadAtom(ref),
+    select,
+  );
+}
+
 /** The detail's live visit mark, which the thread structure leaves out. */
 export function useThreadLastVisitedAt(ref: ScopedThreadRef | null): DateTime.Utc | null {
   return useAtomValue(

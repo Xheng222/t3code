@@ -102,7 +102,7 @@ import {
   useVcsInitAction,
   useVcsPullAction,
 } from "../state/sourceControlActions";
-import { useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
+import { useQuietThreadProjectionSelector, useQuietThreadShellSelector } from "~/state/entities";
 import { useProjectClone } from "~/state/projectClones";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
@@ -2220,17 +2220,22 @@ export default function ThreadGitActionsControl({
   const activeEnvironmentId = activeThreadRef?.environmentId ?? null;
   // Subscribed so a granted or revoked scope re-renders the control that reads it on demand.
   useEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope);
-  const activeServerThreadShell = useQuietThreadShell(activeThreadRef);
+  const serverBranch = useQuietThreadShellSelector(activeThreadRef, (thread) => thread?.branch);
+  const noRunYet = useQuietThreadShellSelector(
+    activeThreadRef,
+    (thread) => thread?.latestRun === null,
+  );
   const draftTarget = draftId ?? activeThreadRef;
   const activeDraftThread = useComposerDraftStore((store) =>
     draftTarget ? store.getDraftThread(draftTarget) : null,
   );
-  const activeServerThreadProjection = useQuietThreadProjection(
-    activeServerThreadShell !== null || activeDraftThread !== null ? null : activeThreadRef,
+  const projectedBranch = useQuietThreadProjectionSelector(
+    serverBranch !== undefined || activeDraftThread !== null ? null : activeThreadRef,
+    (thread) => thread?.projection.thread.branch,
   );
-  const activeServerThread =
-    activeServerThreadShell ?? activeServerThreadProjection?.projection.thread ?? null;
-  const isLocalDraftThread = activeDraftThread !== null && activeServerThread === null;
+  const recordedBranch = serverBranch !== undefined ? serverBranch : projectedBranch;
+  const hasServerThread = recordedBranch !== undefined;
+  const isLocalDraftThread = activeDraftThread !== null && !hasServerThread;
   const changesBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, activeThreadRef),
   );
@@ -2251,10 +2256,10 @@ export default function ThreadGitActionsControl({
       return;
     }
 
-    if (activeServerThread) {
+    if (recordedBranch !== undefined) {
       if (
         !readEnvironmentScope(activeThreadRef.environmentId, AuthOrchestrationOperateScope) ||
-        activeServerThread.branch === branch
+        recordedBranch === branch
       ) {
         return;
       }
@@ -2263,7 +2268,7 @@ export default function ThreadGitActionsControl({
         environmentId: activeThreadRef.environmentId,
         input: {
           threadId: activeThreadRef.threadId,
-          ...resolveThreadBranchMetadataPatch(branch, activeServerThread.branch),
+          ...resolveThreadBranchMetadataPatch(branch, recordedBranch),
         },
       });
 
@@ -2300,7 +2305,7 @@ export default function ThreadGitActionsControl({
   });
 
   const isSelectingWorktreeBase =
-    !activeServerThread &&
+    !hasServerThread &&
     activeDraftThread?.envMode === "worktree" &&
     activeDraftThread.worktreePath === null;
 
@@ -2314,7 +2319,7 @@ export default function ThreadGitActionsControl({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the draft thread branch when the live git status subscription reports a different branch
   useEffect(() => {
-    if (isGitActionRunning || isSelectingWorktreeBase || activeServerThread || isProjectCloning) {
+    if (isGitActionRunning || isSelectingWorktreeBase || hasServerThread || isProjectCloning) {
       return;
     }
 
@@ -2328,7 +2333,7 @@ export default function ThreadGitActionsControl({
 
     persistLiveThreadBranch(branchUpdate.branch);
   }, [
-    activeServerThread,
+    hasServerThread,
     activeDraftThread?.branch,
     gitStatus,
     isGitActionRunning,
@@ -2342,7 +2347,7 @@ export default function ThreadGitActionsControl({
       target={gitCwd === null ? null : { key: gitCwd, cwd: gitCwd, name }}
       threadRef={activeThreadRef}
       owner={{
-        ...(activeServerThread ? { threadId: activeServerThread.id } : {}),
+        ...(hasServerThread && activeThreadRef ? { threadId: activeThreadRef.threadId } : {}),
         ...(activeDraftThread ? { projectId: activeDraftThread.projectId } : {}),
       }}
       branchFollower={{
@@ -2352,7 +2357,7 @@ export default function ThreadGitActionsControl({
             readEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope)),
         follow: (branch) => persistThreadBranchSync(branch, true),
       }}
-      quietUntilWork={draftId !== undefined || activeServerThreadShell?.latestRun === null}
+      quietUntilWork={draftId !== undefined || noRunYet}
       changesBaseRef={changesBaseRef}
     />
   );
