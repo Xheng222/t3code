@@ -16,6 +16,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
+import { StreamingMarkdown } from "./StreamingMarkdown.fork";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
@@ -35,6 +36,7 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useForkAssistantText } from "./TimelineAssistantRows.fork";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -44,7 +46,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.message.streaming ? ctx.threadRef : null,
     row.projectedItem?.item.id,
   );
-  const text = liveText ?? row.message.text;
+  const { text, streamingProps } = useForkAssistantText(row, liveText ?? row.message.text);
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
@@ -71,7 +73,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             request={ctx.citationRequest}
             listRef={ctx.listRef}
           >
-            <ChatMarkdown
+            <StreamingMarkdown
+              key={`${ctx.routeThreadKey}:${row.message.id}`}
+              {...streamingProps}
               text={messageText}
               // Adding offsets only at completion replaces static list HTML and clears selections.
               speechOffsets={ctx.readAloudEnabled && !emptyResponse}
