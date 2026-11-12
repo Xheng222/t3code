@@ -1,13 +1,16 @@
 import {
   EnvironmentId,
+  NodeId,
+  PlanId,
   ProjectId,
   ThreadId,
   type ScopedThreadRef,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import type { TaskListPlan } from "../../session-logic";
 
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
 
@@ -98,6 +101,9 @@ vi.mock(import("~/state/entities"), async (importOriginal) => ({
         : [],
     )) as never,
 }));
+// The fork panel picks its own task list from the thread.
+const tasks = vi.hoisted(() => ({ plan: null as TaskListPlan | null }));
+vi.mock(import("~/session-logic.fork"), () => ({ findLatestTodoList: () => tasks.plan }));
 // Neither folder is a repository, which is what the server reports for both.
 vi.mock(import("~/state/vcs"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -235,7 +241,7 @@ function Panel({
         onUpdateProjectScript={scriptResult}
         onDeleteProjectScript={scriptResult}
         usage={{} as never}
-        taskList={null}
+        taskList={tasks.plan}
       />
     </ChatCanvasContext>
   );
@@ -315,4 +321,27 @@ it("lists the t3.json actions on disk when the actions menu opens again after th
 
   await chooser.click();
   await expect.element(page.getByRole("menuitem", { name: /Dev 4200/ })).toBeVisible();
+});
+
+it("shows the agent's whole task list once, in the panel below the card", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  tasks.plan = {
+    id: PlanId.make("plan"),
+    threadId: threadRef.threadId,
+    runId: null,
+    nodeId: NodeId.make("node"),
+    kind: "todo_list",
+    status: "active",
+    steps: [
+      { id: "step-1", text: "Read the code", status: "completed" },
+      { id: "step-2", text: "Write the fix", status: "running" },
+      { id: "step-3", text: "Run the tests", status: "pending" },
+    ],
+  };
+  onTestFinished(() => {
+    tasks.plan = null;
+  });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  await expect.element(page.getByText("Pending: Run the tests")).toBeVisible();
+  expect(page.getByRole("region", { name: "Tasks" }).elements()).toHaveLength(1);
 });
