@@ -7,6 +7,7 @@ import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
+import { THREAD_DETAILS_CARD_GAP } from "./threadDetailsCardLayout";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { useThreadRepositoryPinsStore } from "../../threadRepositoryPinsStore";
@@ -53,6 +54,8 @@ function Card({
   automationRows = 0,
   serverOverflowRows = 0,
   issueListRows = 0,
+  afterRows = 0,
+  onMeasure = () => {},
 }: {
   threadRef: ScopedThreadRef;
   inline: boolean;
@@ -65,6 +68,8 @@ function Card({
   serverOverflowRows?: number;
   /** Rows of 100px that expanded linked issues add, which density ignores. */
   issueListRows?: number;
+  afterRows?: number;
+  onMeasure?: (fullContentHeight: number) => void;
 }) {
   return (
     // The web root renders in StrictMode, which re-runs ref callbacks on every mount.
@@ -76,7 +81,7 @@ function Card({
           layout: resolveChatCanvasLayout({ container, preview: null }),
           previewKey: null,
           registerTimeline: () => {},
-          measureDetailsCard: () => {},
+          measureDetailsCard: ({ fullContentHeight }) => onMeasure(fullContentHeight),
           detailsCardTopInset: 0,
           preferredDetailsCard: placement,
           detailsCardPlacement: inline ? placement : null,
@@ -87,6 +92,7 @@ function Card({
           anchor={fixture.anchor}
           handle={fixture.handle}
           contentKey={String(rows)}
+          after={afterRows > 0 ? <div style={{ height: afterRows * 100 }}>Tasks</div> : undefined}
         >
           {(density) => (
             <>
@@ -204,6 +210,38 @@ it("returns to full density when hidden items make the content fit", async () =>
 
   await screen.rerender(<Card threadRef={threadB} inline fixture={fixture} rows={2} />);
   await expect.element(card).toHaveAttribute("data-density", "full");
+
+  await screen.rerender(
+    <Card threadRef={threadB} inline fixture={fixture} rows={2} afterRows={3} />,
+  );
+  await expect.element(card).toHaveAttribute("data-density", "compact");
+  await screen.rerender(<Card threadRef={threadB} inline fixture={fixture} rows={2} />);
+  await expect.element(card).toHaveAttribute("data-density", "full");
+});
+
+it("reports the after slot to the canvas when it forces compact density", async () => {
+  using fixture = setup();
+  const reported: number[] = [];
+  const onMeasure = (height: number) => reported.push(height);
+  await using screen = await render(
+    <Card threadRef={threadB} inline fixture={fixture} rows={2} onMeasure={onMeasure} />,
+  );
+  const card = page.getByRole("region", { name: "Thread details" });
+  await expect.element(card).toHaveAttribute("data-density", "full");
+  const cardOnly = reported.at(-1)!;
+
+  await screen.rerender(
+    <Card
+      threadRef={threadB}
+      inline
+      fixture={fixture}
+      rows={2}
+      afterRows={3}
+      onMeasure={onMeasure}
+    />,
+  );
+  await expect.element(card).toHaveAttribute("data-density", "compact");
+  expect(reported.at(-1)).toBe(cardOnly + 300 + THREAD_DETAILS_CARD_GAP);
 });
 
 it("keeps full density when many automations make the content tall", async () => {
