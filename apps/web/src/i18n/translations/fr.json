@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Infusion",
+        "cogitating": "Cogitation",
+        "contemplating": "Contemplation",
+        "crafting": "Façonnage",
+        "deliberating": "Délibération",
+        "distilling": "Distillation",
+        "fermenting": "Fermentation",
+        "hatching": "Éclosion",
+        "ideating": "Idéation",
+        "marinating": "Marinade",
+        "mulling": "Rumination",
+        "other": "Bricolage",
+        "pondering": "Méditation",
+        "puzzling": "Déchiffrage",
+        "reflecting": "Introspection",
+        "scheming": "Manigances",
+        "simmering": "Mijotage",
+        "sketching": "Esquisse",
+        "untangling": "Démêlage",
+        "weaving": "Tissage"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " dans ", ["target"]],
+  "64083161f012ccf4": ["fichiers ", ["glob"], " dans ", ["target"]],
+  "583d34b1b397e9d2": ["fichiers ", ["glob"]],
+  "3c4fac3281176e96": ["dans ", ["target"]],
+  "191d679d77d4fa30": "Fichier",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Utilisation du navigateur",
+        "command": "Exécution d’une commande",
+        "device": "Utilisation de l’appareil",
+        "edit": "Modification de fichiers",
+        "other": "Utilisation d’un outil",
+        "read": "Lecture de fichiers",
+        "search": "Recherche",
+        "tool": ["Utilisation de ", ["tool"]],
+        "update": "Mise à jour de la progression"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Refus d’utiliser le navigateur",
+        "command": "Refus d’exécuter la commande",
+        "device": "Refus d’utiliser l’appareil",
+        "edit": "Refus de modifier des fichiers",
+        "other": "Refus d’utiliser un outil",
+        "read": "Refus de lire des fichiers",
+        "search": "Refus de rechercher",
+        "tool": ["Refus d’utiliser ", ["tool"]],
+        "update": "Refus de mettre à jour la progression"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Arrêt de l’utilisation du navigateur",
+        "command": "Arrêt de l’exécution de la commande",
+        "device": "Arrêt de l’utilisation de l’appareil",
+        "edit": "Arrêt de la modification de fichiers",
+        "other": "Arrêt de l’utilisation d’un outil",
+        "read": "Arrêt de la lecture de fichiers",
+        "search": "Arrêt de la recherche",
+        "tool": ["Arrêt de l’utilisation de ", ["tool"]],
+        "update": "Arrêt de la mise à jour de la progression"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "En attente d’utilisation du navigateur",
+        "command": "En attente d’exécution d’une commande",
+        "device": "En attente d’utilisation de l’appareil",
+        "edit": "En attente de modification de fichiers",
+        "other": "En attente d’utilisation d’un outil",
+        "read": "En attente de lecture de fichiers",
+        "search": "En attente de recherche",
+        "tool": ["En attente d’utilisation de ", ["tool"]],
+        "update": "En attente de mise à jour de la progression"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "En attente de la sortie…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",
