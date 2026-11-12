@@ -199,12 +199,12 @@ export function WorkLogDetails({
       className={cn(
         "cursor-auto",
         kind === "text"
-          ? "ms-7 flex max-h-96 flex-col gap-3 overflow-auto px-0.5 py-1 select-text"
+          ? "ms-7 flex min-w-0 flex-col gap-3 px-0.5 py-1 select-text"
           : kind === "panel"
-            ? "ms-1 mt-0.5 mb-1.5 pb-2"
+            ? "mt-1 mb-1.5 ms-7.5 min-w-0 pb-2"
             : kind === "compact-panel"
-              ? "ms-1 my-0.5"
-              : "ms-1 mt-1",
+              ? "my-0.5 ms-7.5 min-w-0"
+              : "ms-7.5 mt-1",
       )}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
