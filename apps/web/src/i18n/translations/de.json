@@ -1,6 +1,46 @@
 {
   "aba00bc39c08e837": ["Bereits hinzugefügt auf ", ["environments"]],
   "6b938dd7b55e7e27": ["Nicht verfügbar auf ", ["environments"]],
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Braut etwas zusammen",
+        "cogitating": "Grübelt",
+        "contemplating": "Kontempliert",
+        "crafting": "Feilt",
+        "deliberating": "Wägt ab",
+        "distilling": "Destilliert",
+        "fermenting": "Gärt",
+        "hatching": "Brütet",
+        "ideating": "Sammelt Ideen",
+        "marinating": "Mariniert",
+        "mulling": "Wälzt Gedanken",
+        "other": "Knobelt",
+        "pondering": "Sinniert",
+        "puzzling": "Tüftelt",
+        "reflecting": "Reflektiert",
+        "scheming": "Heckt etwas aus",
+        "simmering": "Köchelt",
+        "sketching": "Skizziert",
+        "untangling": "Entwirrt",
+        "weaving": "Webt"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " in ", ["target"]],
+  "64083161f012ccf4": ["Dateien ", ["glob"], " in ", ["target"]],
+  "583d34b1b397e9d2": ["Dateien ", ["glob"]],
+  "3c4fac3281176e96": ["in ", ["target"]],
+  "191d679d77d4fa30": "Datei",
+  "2e3718dd7b3ae9c7": [
+    [
+      "action",
+      "select",
+      { "browser": "Verwendet Browser", "command": "Führt Befehl aus", "create": "Erstellt Datei", "device": "Verwendet Gerät", "edit": "Bearbeitet Dateien", "other": "Verwendet ein Tool", "read": "Liest Dateien", "search": "Sucht", "tool": ["Verwendet ", ["tool"]], "update": "Aktualisiert Fortschritt" }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Wartet auf Ausgabe…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

@@ -1,6 +1,40 @@
 {
   "aba00bc39c08e837": [["environments"], "에 이미 추가됨"],
   "6b938dd7b55e7e27": [["environments"], "에서 사용할 수 없음"],
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "우려내는 중",
+        "cogitating": "사색 중",
+        "contemplating": "묵상 중",
+        "crafting": "공들이는 중",
+        "deliberating": "심사숙고 중",
+        "distilling": "증류 중",
+        "fermenting": "발효 중",
+        "hatching": "부화 중",
+        "ideating": "구상 중",
+        "marinating": "재우는 중",
+        "mulling": "곱씹는 중",
+        "other": "만지작거리는 중",
+        "pondering": "숙고 중",
+        "puzzling": "궁리 중",
+        "reflecting": "성찰 중",
+        "scheming": "계획 꾸미는 중",
+        "simmering": "뭉근히 끓이는 중",
+        "sketching": "스케치 중",
+        "untangling": "실타래 푸는 중",
+        "weaving": "엮는 중"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["target"], "에서 ", ["query"]],
+  "64083161f012ccf4": [["target"], "의 파일 ", ["glob"]],
+  "583d34b1b397e9d2": ["파일 ", ["glob"]],
+  "3c4fac3281176e96": [["target"], "에서"],
+  "191d679d77d4fa30": "파일",
+  "2e3718dd7b3ae9c7": [["action", "select", { "browser": "브라우저 사용 중", "command": "명령 실행 중", "create": "파일 생성 중", "device": "기기 사용 중", "edit": "파일 편집 중", "other": "도구 사용 중", "read": "파일 읽는 중", "search": "검색 중", "tool": [["tool"], " 사용 중"], "update": "진행 상황 업데이트 중" }]],
   "6cf49ec93b6c6fe1": "출력을 기다리는 중…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

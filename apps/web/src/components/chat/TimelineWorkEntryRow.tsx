@@ -339,7 +339,7 @@ type WorkEntryRowProps = {
 };
 
 /** The threads a row names: what a notice is about, who answered, or what a tool call acted on. */
-function rowRelatedThreads(
+export function rowRelatedThreads(
   item: OrchestrationV2TurnItem | undefined,
   environmentId: EnvironmentId,
 ): ReadonlyArray<OrchestrationV2ThreadReference> {
@@ -984,7 +984,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   );
 }
 
-function QuestionAnswerHistory({
+export function QuestionAnswerHistory({
   answer,
   questions,
   hidden,
