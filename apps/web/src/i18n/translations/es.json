@@ -1,4 +1,7 @@
 {
+  "6cf49ec93b6c6fe1": "Esperando la salida…",
+  "0452027d25cecd99": "Command output",
+  "5f0d40b5e03b327c": "Tool output",
   "58340a699c9ec941": "Chat lateral",
   "ee478f4526b4ca8f": "Hilo",
   "e059497cb4d3306a": ["Hilo en ", ["machine"]],
@@ -11094,13 +11097,6 @@
   "cebc83d08a9ca1ac": "La salida ya no está disponible.",
   "9a96cfddf03ad9f6": "Imagen de salida de la herramienta",
   "518ab3d00c796a64": "Resultado de búsqueda",
-  "772c8a1e8bbce185": [
-    "salida ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "55b936e3014e16c8": "Abrir diff",
   "61ec59d311a6d89f": "En cola",
   "faafe7a671300409": "En ejecución",

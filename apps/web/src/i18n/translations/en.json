@@ -1,4 +1,7 @@
 {
+  "6cf49ec93b6c6fe1": "Waiting for output…",
+  "0452027d25cecd99": "Command output",
+  "5f0d40b5e03b327c": "Tool output",
   "58340a699c9ec941": "Side chat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],
@@ -10933,13 +10936,6 @@
   "cebc83d08a9ca1ac": "Output is no longer available.",
   "9a96cfddf03ad9f6": "Tool output image",
   "518ab3d00c796a64": "Search result",
-  "772c8a1e8bbce185": [
-    "exit ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "55b936e3014e16c8": "Open diff",
   "61ec59d311a6d89f": "Queued",
   "faafe7a671300409": "Running",

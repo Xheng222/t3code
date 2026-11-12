@@ -1,4 +1,7 @@
 {
+  "6cf49ec93b6c6fe1": "Wartet auf Ausgabe…",
+  "0452027d25cecd99": "Command output",
+  "5f0d40b5e03b327c": "Tool output",
   "58340a699c9ec941": "Nebenchat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread auf ", ["machine"]],
@@ -11229,13 +11232,6 @@
   "cebc83d08a9ca1ac": "Die Ausgabe ist nicht mehr verfügbar.",
   "9a96cfddf03ad9f6": "Bild aus Tool-Ausgabe",
   "518ab3d00c796a64": "Suchergebnis",
-  "772c8a1e8bbce185": [
-    "Exit ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "55b936e3014e16c8": "Diff öffnen",
   "61ec59d311a6d89f": "Eingereiht",
   "faafe7a671300409": "Läuft",

@@ -1,4 +1,7 @@
 {
+  "6cf49ec93b6c6fe1": "En attente de la sortie…",
+  "0452027d25cecd99": "Command output",
+  "5f0d40b5e03b327c": "Tool output",
   "58340a699c9ec941": "Discussion annexe",
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],
@@ -11171,13 +11174,6 @@
   "cebc83d08a9ca1ac": "La sortie n’est plus disponible.",
   "9a96cfddf03ad9f6": "Image de sortie de l’outil",
   "518ab3d00c796a64": "Résultat de recherche",
-  "772c8a1e8bbce185": [
-    "code de sortie ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "55b936e3014e16c8": "Ouvrir le diff",
   "61ec59d311a6d89f": "En file d’attente",
   "faafe7a671300409": "En cours",
