@@ -58,6 +58,7 @@ export function createIncrementalHighlightedDocument(
   highlighter: DiffsHighlighter,
   language: string,
   theme: DiffsThemeNames,
+  syntheticTrailingNewline = false,
 ) {
   const options = { lang: language, theme };
   let shell: TokensResult | undefined;
@@ -79,17 +80,20 @@ export function createIncrementalHighlightedDocument(
         dispose();
         return highlightCodeToHast(highlighter, code, language, theme);
       }
-      if (!code.startsWith(previous)) dispose();
+      // Markdown adds a display newline that moves as its unfinished final line grows.
+      const trailingNewline = syntheticTrailingNewline && code.endsWith("\n");
+      const source = trailingNewline ? code.slice(0, -1) : code;
+      if (!source.startsWith(previous)) dispose();
       // Created on first use so an unknown language throws inside the caller's fallback.
       shell ??= highlighter.codeToTokens("", options);
       tokenizer ??= highlighter.createStreamTokenizer(options);
-      const update = tokenizer.enqueue(code.slice(previous.length));
+      const update = tokenizer.enqueue(source.slice(previous.length));
       if (update instanceof Promise) {
         dispose();
         void update.catch(() => {});
         return highlightCodeToHast(highlighter, code, language, theme);
       }
-      previous = code;
+      previous = source;
       let line: ThemedToken[] = [];
       for (const token of update.stable) {
         if (token.content === "\n") {
@@ -100,7 +104,7 @@ export function createIncrementalHighlightedDocument(
       // Completed line nodes retain their identity while the final line changes.
       return highlightedDocument(shell, [
         ...completedLines,
-        ...renderTokenLines([update.unstable], {}),
+        ...renderTokenLines(trailingNewline ? [update.unstable, []] : [update.unstable], {}),
       ]);
     },
     { dispose },
