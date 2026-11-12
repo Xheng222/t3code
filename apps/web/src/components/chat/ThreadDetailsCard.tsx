@@ -26,6 +26,7 @@ export function ThreadDetailsCard({
   handle,
   contentKey,
   onContextMenu,
+  after,
   children,
 }: {
   threadRef: ScopedThreadRef;
@@ -34,6 +35,7 @@ export function ThreadDetailsCard({
   /** Changes when the set of rendered items changes, so cached heights are measured again. */
   contentKey: string;
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
+  after?: ReactNode;
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
   const gt = useGT();
@@ -49,7 +51,12 @@ export function ThreadDetailsCard({
   const popoverOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
   );
-  const measurementKey = `${threadRef.environmentId}:${threadRef.threadId}:${preferredPlacement?.width ?? "popup"}:${contentKey}`;
+  const [afterElement, setAfterElement] = useState<HTMLDivElement | null>(null);
+  const [afterHeight, setAfterHeight] = useState(0);
+  // The after slot shares the card's height, so it counts toward density. A change
+  // re-measures at full density, the only density that reports the card to the canvas.
+  const afterSpace = afterElement && afterHeight > 0 ? afterHeight + THREAD_DETAILS_CARD_GAP : 0;
+  const measurementKey = `${threadRef.environmentId}:${threadRef.threadId}:${preferredPlacement?.width ?? "popup"}:${contentKey}:${afterSpace}`;
   const [measurements, setMeasurements] = useState({
     key: measurementKey,
     heights: { full: 0, compact: 0 },
@@ -57,7 +64,7 @@ export function ThreadDetailsCard({
   const contentHeights =
     measurements.key === measurementKey ? measurements.heights : { full: 0, compact: 0 };
   const height = placement?.height ?? Math.max(0, (canvas?.container.height ?? 0) - 52);
-  const density = resolveThreadDetailsCardDensity(height, contentHeights);
+  const density = resolveThreadDetailsCardDensity(height - afterSpace, contentHeights);
   const measureDetailsCard = canvas?.measureDetailsCard;
   const cardWidth = preferredPlacement?.width;
   // The mode derives from canvas measurements, the preview frame and the
@@ -69,6 +76,13 @@ export function ThreadDetailsCard({
     if (mode === "inline" && popoverOpen)
       useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", false);
   }, [mode, popoverOpen, threadRef]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the after slot's DOM height via ResizeObserver
+  useLayoutEffect(() => {
+    if (!afterElement) return;
+    const measure = () => setAfterHeight(afterElement.offsetHeight);
+    measure();
+    return observeResize(afterElement, measure);
+  }, [afterElement]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
   const { environmentId, threadId } = threadRef;
   // Re-measures when the density or measurement key changes, so each density's
@@ -99,7 +113,7 @@ export function ThreadDetailsCard({
         measureDetailsCard?.({
           threadRef: { environmentId, threadId },
           width: cardWidth,
-          fullContentHeight: next,
+          fullContentHeight: next + afterSpace,
         });
       }
     };
@@ -113,6 +127,7 @@ export function ThreadDetailsCard({
     measureDetailsCard,
     environmentId,
     threadId,
+    afterSpace,
   ]);
   const card = (
     <div
@@ -129,6 +144,16 @@ export function ThreadDetailsCard({
         <div ref={setContentElement}>{children(density)}</div>
       </ScrollArea>
     </div>
+  );
+  const stack = after ? (
+    <div className="flex min-h-0 max-h-full flex-col" style={{ gap: THREAD_DETAILS_CARD_GAP }}>
+      {card}
+      <div ref={setAfterElement} className="shrink-0 empty:hidden">
+        {after}
+      </div>
+    </div>
+  ) : (
+    card
   );
   return (
     <Popover
@@ -177,7 +202,7 @@ export function ThreadDetailsCard({
           data-density={density}
           data-thread-details-panel="inline"
         >
-          {card}
+          {stack}
         </aside>
       ) : null}
       {/* Rendered in both modes: base-ui keeps a popup that unmounts mid-open
@@ -203,7 +228,7 @@ export function ThreadDetailsCard({
       >
         {mode === "popover" ? (
           <div data-density={density} data-thread-details-panel="popover">
-            {card}
+            {stack}
           </div>
         ) : null}
       </PopoverPopup>
