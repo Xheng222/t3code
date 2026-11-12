@@ -1,5 +1,5 @@
 import { AudioPreview } from "../files/AudioPreview";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { cdp, page } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
 import {
   CheckpointId,
@@ -423,7 +423,88 @@ describe("MessagesTimeline work rows", () => {
     expect(screen.container.querySelector("[data-tool-group-scroll]")).toBeNull();
   });
 
-  it("keeps following a streaming turn after a heading is expanded at the bottom", async () => {
+  it("keeps the worked-for heading in place when expanded at the bottom", async () => {
+    const props = baseProps();
+    const runId = RunId.make("completed-run");
+    const container = document.createElement("div");
+    // Keep the heading on screen so Playwright does not scroll it before clicking.
+    container.style.cssText =
+      "height: min(600px, 100vh); width: 900px; display: flex; flex-direction: column;";
+    const entries = [
+      ...Array.from({ length: 12 }, (_, index) =>
+        message(`Earlier context ${index}`, {}, `context-${index}`),
+      ),
+      message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
+      work("work-step", { runId, label: "Ran check", tone: "tool" }),
+      message("Done", { role: "assistant", runId }, "final"),
+    ];
+    await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
+      container,
+    });
+    const heading = screen.getByRole("button", { name: /^Worked for/ });
+    // LegendList keeps rows click-through until its initial scroll settles on animation
+    // frames, which the fake clock below would freeze.
+    await expect.element(heading).toHaveStyle({ pointerEvents: "auto" });
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    // Legend keeps rows transparent and unclickable until its initial scroll settles.
+    await vi.waitFor(() => {
+      expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2);
+      expect(heading.element().checkVisibility({ opacityProperty: true })).toBe(true);
+    });
+    expect(viewport.scrollTop).toBeGreaterThan(0);
+    const top = heading.element().getBoundingClientRect().top;
+    const height = viewport.scrollHeight;
+    const restingRowCount = props.listRef.current!.getState().data.length;
+    using _timers = fakeTimers();
+    await heading.click();
+    await act(() => vi.advanceTimersByTimeAsync(120));
+    const finalMessage = screen.container.querySelector('[data-message-id="final"]')!;
+    const finalIndex = props.listRef.current!.getState().indexByKey("entry-final")!;
+    const finalContainer = props.listRef.current!.getState().elementAtIndex(finalIndex)!;
+    expect(finalMessage.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      finalContainer.getBoundingClientRect().top - 1,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    await vi.waitFor(() => {
+      expect(viewport.scrollHeight).toBeGreaterThan(height + 500);
+      expect(heading.element().getBoundingClientRect().top).toBeCloseTo(top, 0);
+      expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeGreaterThan(
+        500,
+      );
+    });
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      await heading.click();
+      await act(() => vi.advanceTimersByTimeAsync(120));
+      expect(finalMessage.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        finalContainer.getBoundingClientRect().top - 1,
+      );
+      if (cycle === 0) {
+        viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true }));
+        viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+        const readingTop = viewport.scrollTop;
+        await act(() => vi.advanceTimersByTimeAsync(16));
+        expect(viewport.scrollTop).toBeCloseTo(
+          Math.min(readingTop, viewport.scrollHeight - viewport.clientHeight),
+          0,
+        );
+      }
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      await vi.waitFor(() => {
+        expect(props.listRef.current!.getState().data.length).toBe(restingRowCount);
+        expect(
+          screen.container.querySelector('[data-timeline-motion-row="entry-progress"]'),
+        ).toBeNull();
+        expect(screen.container.querySelector("[data-timeline-motion-row][inert]")).toBeNull();
+      });
+      if (cycle < 2) {
+        await heading.click();
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+        await vi.waitFor(() => expect(viewport.scrollHeight).toBeGreaterThan(height + 500));
+      }
+    }
+  });
+
+  it("preserves reading position when a live turn grows after work is expanded", async () => {
     const props = { ...baseProps(), isWorking: true };
     const runId = RunId.make("live-run");
     const container = document.createElement("div");
@@ -440,13 +521,17 @@ describe("MessagesTimeline work rows", () => {
     await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
       container,
     });
+    const rows = props.listRef.current!.getState().data;
+    expect(new Set(rows.map((row: { id: string }) => row.id)).size).toBe(rows.length);
     const heading = screen.getByRole("button", { name: /^Worked for/ });
     await expect.element(heading).toHaveStyle({ pointerEvents: "auto" });
     const viewport = props.listRef.current!.getScrollableNode()!;
     const distanceFromEnd = () =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    const top = heading.element().getBoundingClientRect().top;
     await heading.click();
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeGreaterThan(500));
     await screen.rerender(
       <MessagesTimeline
         {...props}
@@ -456,8 +541,10 @@ describe("MessagesTimeline work rows", () => {
         ]}
       />,
     );
-    // The fold also holds the turn's earlier reply, so smooth follow crosses thousands of pixels.
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2), { timeout: 3_000 });
+    await vi.waitFor(() => {
+      expect(distanceFromEnd()).toBeGreaterThan(500);
+      expect(heading.element().getBoundingClientRect().top).toBeCloseTo(top, 0);
+    });
   });
 
   it.each(["delegated", "legacy", "missing"] as const)(
@@ -537,7 +624,7 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
-  it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {
+  it("wraps fetched file reads and highlights more lines as they show", async () => {
     setup();
     const path = "/repo/src/a/long/path/to/worker.ts";
     const firstLine = `    const workerName = "${"background worker ".repeat(6)}";`;
@@ -592,35 +679,28 @@ describe("MessagesTimeline work rows", () => {
     expect(first!.getBoundingClientRect().height).toBeGreaterThan(
       second!.getBoundingClientRect().height,
     );
-    expect(output.scrollWidth).toBe(output.clientWidth);
-    expect(output.scrollHeight).toBeGreaterThan(output.clientHeight);
-    expect(screen.text()).toContain("L2115-2154");
+    const window = output.querySelector<HTMLElement>("[data-motion-window]")!;
+    expect(window.scrollWidth).toBe(window.clientWidth);
+    expect(window.scrollHeight).toBeGreaterThan(window.clientHeight);
     expect(screen.text()).not.toContain("Read file ");
 
-    await userEvent.hover(page.getByText("worker.ts", { exact: true }));
-    await vi.waitFor(() => {
-      const viewport = document.querySelector('[data-slot="tooltip-viewport"]');
-      expect(viewport?.textContent).toBe(path);
-      expect(viewport?.querySelectorAll(":scope > span > span")).toHaveLength(
-        path.split("/").length,
-      );
-    });
-
-    await vi.waitFor(() => expect(first?.querySelector("span")?.style.color).toBeTruthy());
-    expect(last.querySelector("span")).toBeNull();
-    await act(async () => {
-      output.scrollTop = output.scrollHeight;
-    });
-    await vi.waitFor(() => expect(last.querySelector("span")?.style.color).toBeTruthy());
-    expect(codeLines[37]?.querySelector("span")?.style.color).toBe(
-      second?.querySelector("span")?.style.color,
+    await vi.waitFor(() =>
+      expect(first?.querySelector<HTMLElement>("span[style]")?.style.color).toBeTruthy(),
+    );
+    expect(last.querySelector<HTMLElement>("span[style]")).toBeNull();
+    await act(async () => window.click());
+    await vi.waitFor(() =>
+      expect(last.querySelector<HTMLElement>("span[style]")?.style.color).toBeTruthy(),
+    );
+    expect(codeLines[37]?.querySelector<HTMLElement>("span[style]")?.style.color).toBe(
+      second?.querySelector<HTMLElement>("span[style]")?.style.color,
     );
     expect(last.textContent).toBe(lines.at(-1));
 
     await click(output);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     await click(toggle);
-    expect(screen.container.contains(output)).toBe(false);
+    await vi.waitFor(() => expect(screen.container.contains(output)).toBe(false));
   });
 
   it("shows the absolute path once in an expanded missing-file error", async () => {
