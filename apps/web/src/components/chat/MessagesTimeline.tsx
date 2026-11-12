@@ -635,16 +635,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const findActive = findExpanded;
 
   const preserveDisclosurePosition = useStableCallback(
-    (anchorKey: string, pauseLiveFollow = false) => {
-      if (captureForkDisclosure(anchorKey)) return;
+    (anchorKey: string, pauseLiveFollow = false, opening: boolean = false) => {
+      if (captureForkDisclosure(anchorKey, opening)) return;
       const list = listRef.current;
       if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
       list.cancelScroll();
       list.anchorVisibleContent({ key: anchorKey });
     },
   );
-  const onToggleWorkEntry = useStableCallback((anchorKey: string) => {
-    preserveDisclosurePosition(anchorKey, true);
+  const onToggleWorkEntry = useStableCallback((anchorKey: string, opening?: boolean) => {
+    preserveDisclosurePosition(anchorKey, true, opening);
   });
 
   // Turn and attempt folds reveal later rows rather than growing their own row.
@@ -653,7 +653,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setRunFolds((folds) => toggleRunFold(folds, runId));
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
-    preserveDisclosurePosition(anchorKey, true);
+    preserveDisclosurePosition(anchorKey, true, !expandedWorkGroupIds.has(groupId));
     setExpandedWorkGroupIds((existing) => {
       const next = new Set(existing);
       if (next.has(groupId)) {
@@ -857,6 +857,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isCompacting,
     awaitingUser,
     pendingApprovals,
+    liveFollowEnabled,
+    contentInsetEndAdjustment,
     listRef,
     navigateTimeline,
   });
@@ -2018,7 +2020,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               showsHorizontalScrollIndicator={false}
               className={cn(
                 "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                topFadeEnabled && "topbar-scroll-fade",
+                topFadeEnabled && "topbar-scroll-fade data-[entry-stuck]:mask-none",
                 // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
                 restoringThreadPosition &&
                   anchorLastUserMessage &&

@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { createTimelineLayout } from "./timelineLayout.fork";
@@ -10,9 +11,12 @@ async function mountLayout(
     rows: () => readonly MessagesTimelineRow[];
     animate?: () => boolean;
     onExited?: () => void;
+    viewportStyle?: CSSProperties;
   },
 ) {
-  const screen = cleanup.use(await render(<div data-testid="viewport" />, { router: false }));
+  const screen = cleanup.use(
+    await render(<div data-testid="viewport" style={options.viewportStyle} />, { router: false }),
+  );
   cleanup.use(stubGlobal("ResizeObserver", undefined));
   cleanup.use(fakeTimers());
   const viewport = screen.container.querySelector<HTMLDivElement>("[data-testid=viewport]")!;
@@ -41,10 +45,11 @@ async function mountLayout(
       },
     ),
   );
-  const makeRow = (height: number) => {
+  const makeRow = (fill: number | HTMLElement) => {
     const element = document.createElement("div");
     const content = document.createElement("div");
-    content.style.height = `${height}px`;
+    if (typeof fill === "number") content.style.height = `${fill}px`;
+    else content.append(fill);
     element.append(content);
     viewport.append(element);
     return { element, content };
@@ -522,4 +527,98 @@ it("preserves a closing group's trailing space through cleanup", async () => {
   expect(beforeCleanup).toBe(32);
   expect(heightAfterRemoval).toBe(32);
   expect(followingTop()).toBe(32);
+});
+
+it("skips an opening's parts out of view, scrolling past a skipped top only while most of the view is below it", async () => {
+  const rows: MessagesTimelineRow[] = [
+    { kind: "working", id: "above", createdAt: null },
+    {
+      kind: "work",
+      id: "entry",
+      groupId: "group",
+      groupedEntries: [],
+      isExpandedToolGroup: true,
+      createdAt: "2026-11-10T00:00:00Z",
+    },
+    { kind: "working", id: "below", createdAt: null },
+  ];
+  await using cleanup = new AsyncDisposableStack();
+  const { viewport, motion, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => rows,
+    viewportStyle: { height: 300, overflow: "auto" },
+  });
+  const block = (height: number) => {
+    const element = document.createElement("div");
+    element.style.height = `${height}px`;
+    return element;
+  };
+  const dom = new Map([
+    ["above", makeRow(block(1000))],
+    ["entry", makeRow(block(20))],
+    ["below", makeRow(block(1000))],
+  ]);
+  const entry = dom.get("entry")!;
+  const body = block(600);
+  for (const [id, row] of dom) {
+    sizes.set(id, row.content.offsetHeight);
+    cleanup.defer(motion.register(id, row.element, row.content));
+  }
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  // Opens with the body's first 400px skipped, as if scrolled past by the time it has opened.
+  const open = async (scrollTop: number, above = 400, below = 0) => {
+    viewport.scrollTop = scrollTop;
+    await act(() => {
+      motion.capture("entry");
+      entry.content.append(body);
+      motion.layoutChanged();
+    });
+    motion.trimOpening("entry", above, below, body);
+  };
+  const close = async () => {
+    await act(() => {
+      motion.capture("entry");
+      body.remove();
+      motion.layoutChanged();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(500));
+  };
+
+  await open(1000);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(viewport.scrollTop).toBe(1400);
+  await close();
+
+  // The body's top is in the lower half, so scrolling would move what is above it.
+  await open(770);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(viewport.scrollTop).toBe(770);
+  await close();
+
+  // The body's last 400px end out of view, so they appear at cleanup without a scroll.
+  await open(1000, 0, 400);
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  expect(entry.element.offsetHeight).toBeGreaterThan(20);
+  expect(entry.element.offsetHeight).toBeLessThan(220);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(entry.element.offsetHeight).toBe(620);
+  expect(body.style.translate).toBe("");
+  expect(viewport.scrollTop).toBe(1000);
+  await close();
+
+  // Closed midway, it ends at its collapsed height with nothing to add back.
+  await open(1000);
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  let settledHeight: number | undefined;
+  await act(() => {
+    motion.capture("entry");
+    body.dataset.motionClosingBody = "";
+    motion.afterSettled(() => {
+      settledHeight = entry.element.offsetHeight;
+      body.remove();
+    });
+    motion.layoutChanged();
+  });
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(settledHeight).toBe(20);
+  expect(viewport.scrollTop).toBe(1000);
 });
