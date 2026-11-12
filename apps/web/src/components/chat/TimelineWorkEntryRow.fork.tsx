@@ -1,6 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogDisclosureIndicator, WorkLogIcon, WorkLogRow } from "./WorkLog";
 import { TimelineDisclosure } from "./timelineMotion.fork";
+import { observeStuckLine } from "./timelineStuckLine.fork";
 import {
   getQuestionAnswerPreview,
   getQuestionTextPreview,
@@ -26,7 +27,15 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@t3tools/shared/toolActivity";
 import { T, useGT, useMessages } from "gt-react";
-import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  memo,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import {
   workEntryDisplayIndicatesToolFailure,
   workEntrySignalsSevereFailure,
@@ -62,7 +71,7 @@ import {
   TimelineRowActivityCtx,
   type TimelineWorkEntry,
 } from "./timelineRowContext";
-import { ForkWorkGroupViewCtx } from "./timelineRowContext.fork";
+import { ForkWorkGroupViewCtx, type WorkEntryToggle } from "./timelineRowContext.fork";
 import { MESSAGE_HEADING_LEVEL, TimelineRowTimestamp } from "./TimelineRowParts";
 import {
   failedToolIconClassName,
@@ -167,11 +176,32 @@ function ReasoningTraceContent({
   );
 }
 
+/**
+ * Rendered in an entry's disclosure, so its header line sticks for as long as the body is shown,
+ * including while it closes.
+ */
+function StickyEntryLine({ line }: { line: RefObject<HTMLDivElement | null> }) {
+  const { listRef } = use(TimelineRowCtx);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the line sticky before paint and observes whether it sticks in the timeline's scroll node
+  useLayoutEffect(() => {
+    const element = line.current;
+    const root = listRef.current?.getScrollableNode();
+    if (!element || !(root instanceof HTMLElement)) return;
+    element.toggleAttribute("data-sticky", true);
+    const stopObserving = observeStuckLine(element, root);
+    return () => {
+      stopObserving();
+      element.removeAttribute("data-sticky");
+    };
+  }, [line, listRef]);
+  return null;
+}
+
 type WorkEntryRowProps = {
   workEntry: TimelineWorkEntry;
   workspaceRoot: string | undefined;
   displayLabel?: string | undefined;
-  onToggleEntry?: (() => void) | undefined;
+  onToggleEntry?: ((toggle: WorkEntryToggle) => void) | undefined;
   /** The active status's detail, which shows only the latest thought of a reasoning entry. */
   preview?: boolean | undefined;
 };
@@ -231,11 +261,18 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? (groupView?.state.expandedPreviewRuns.has(runKey) ?? false)
       : expandedEntries.has(workEntry.id),
   );
+  const lineRef = useRef<HTMLDivElement>(null);
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
     const next = !expanded;
-    if (groupView) groupView.onToggleEntry();
-    else props.onToggleEntry?.();
+    const line = lineRef.current;
+    const entry = line?.parentElement;
+    const toggle =
+      line && entry ? { entry, line, expanding: next, preview: props.preview === true } : undefined;
+    if (toggle) {
+      if (groupView) groupView.onToggleEntry(toggle);
+      else props.onToggleEntry?.(toggle);
+    }
     if (props.preview) {
       if (next) groupView?.state.expandedPreviewRuns.add(runKey);
       else groupView?.state.expandedPreviewRuns.delete(runKey);
@@ -505,6 +542,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       data-work-entry-id={workEntry.id}
       data-v2-item-type={workEntry.projectedItem?.item.type}
       data-v2-item-visibility={workEntry.projectedItem?.visibility}
+      lineRef={lineRef}
       onClick={canExpandProjectedItem ? toggleExpanded : undefined}
       toggle={rowToggleProps}
       wrapLabel={wrapLabel}
@@ -615,6 +653,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
     >
       <TimelineDisclosure open={expanded}>
+        <StickyEntryLine line={lineRef} />
         {expanded && viewedImage && threadRef ? (
           <WorkLogDetails kind="media">
             <ChatMarkdownAssetImage

@@ -585,8 +585,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
 
-  const preserveDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
-    if (captureForkDisclosure(anchorKey)) return;
+  const preserveDisclosurePosition = (
+    anchorKey: string,
+    pauseLiveFollow = false,
+    opening = false,
+  ) => {
+    if (captureForkDisclosure(anchorKey, opening)) return;
     const list = listRef.current;
     if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
     list.cancelScroll();
@@ -607,7 +611,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
-    preserveDisclosurePosition(anchorKey, true);
+    preserveDisclosurePosition(anchorKey, true, !expandedWorkGroupIds.has(groupId));
     setExpandedWorkGroupIds((existing) => {
       const next = new Set(existing);
       if (next.has(groupId)) {
@@ -806,6 +810,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isCompacting,
     awaitingUser,
     pendingApprovals,
+    liveFollowEnabled,
+    contentInsetEndAdjustment,
     listRef,
     navigateTimeline,
   });
@@ -1417,7 +1423,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleTurnFold,
     onToggleAttemptFold,
     onToggleWorkGroup,
-    onToggleWorkEntry: (anchorKey) => preserveDisclosurePosition(anchorKey, true),
+    onToggleWorkEntry: (anchorKey, opening) => preserveDisclosurePosition(anchorKey, true, opening),
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
@@ -1802,7 +1808,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               showsHorizontalScrollIndicator={false}
               className={cn(
                 "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                topFadeEnabled && "topbar-scroll-fade",
+                topFadeEnabled && "topbar-scroll-fade data-[entry-stuck]:mask-none",
               )}
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
