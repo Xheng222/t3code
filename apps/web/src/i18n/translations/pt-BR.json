@@ -1,4 +1,105 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Coando",
+        "cogitating": "Cogitando",
+        "contemplating": "Contemplando",
+        "crafting": "Lapidando",
+        "deliberating": "Deliberando",
+        "distilling": "Destilando",
+        "fermenting": "Fermentando",
+        "hatching": "Chocando",
+        "ideating": "Idealizando",
+        "marinating": "Marinando",
+        "mulling": "Matutando",
+        "other": "Futucando",
+        "pondering": "Ponderando",
+        "puzzling": "Decifrando",
+        "reflecting": "Refletindo",
+        "scheming": "Tramando",
+        "simmering": "Apurando",
+        "sketching": "Rascunhando",
+        "untangling": "Desembaraçando",
+        "weaving": "Tecendo"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " em ", ["target"]],
+  "64083161f012ccf4": ["arquivos ", ["glob"], " em ", ["target"]],
+  "583d34b1b397e9d2": ["arquivos ", ["glob"]],
+  "3c4fac3281176e96": ["em ", ["target"]],
+  "191d679d77d4fa30": "Arquivo",
+  "4d6299fabded26c3": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Usando o navegador",
+        "command": "Executando comando",
+        "device": "Usando o dispositivo",
+        "edit": "Editando arquivos",
+        "other": "Usando uma ferramenta",
+        "read": "Lendo arquivos",
+        "search": "Pesquisando",
+        "tool": ["Usando ", ["tool"]],
+        "update": "Atualizando o progresso"
+      }
+    ]
+  ],
+  "62e06814355a9908": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Recusou-se a usar o navegador",
+        "command": "Recusou-se a executar o comando",
+        "device": "Recusou-se a usar o dispositivo",
+        "edit": "Recusou-se a editar arquivos",
+        "other": "Recusou-se a usar uma ferramenta",
+        "read": "Recusou-se a ler arquivos",
+        "search": "Recusou-se a pesquisar",
+        "tool": ["Recusou-se a usar ", ["tool"]],
+        "update": "Recusou-se a atualizar o progresso"
+      }
+    ]
+  ],
+  "ac196d89ffb1fc43": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Parou de usar o navegador",
+        "command": "Parou de executar o comando",
+        "device": "Parou de usar o dispositivo",
+        "edit": "Parou de editar arquivos",
+        "other": "Parou de usar uma ferramenta",
+        "read": "Parou de ler arquivos",
+        "search": "Parou de pesquisar",
+        "tool": ["Parou de usar ", ["tool"]],
+        "update": "Parou de atualizar o progresso"
+      }
+    ]
+  ],
+  "c30f0f1dd3dfd49c": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Aguardando para usar o navegador",
+        "command": "Aguardando para executar um comando",
+        "device": "Aguardando para usar o dispositivo",
+        "edit": "Aguardando para editar arquivos",
+        "other": "Aguardando para usar uma ferramenta",
+        "read": "Aguardando para ler arquivos",
+        "search": "Aguardando para pesquisar",
+        "tool": ["Aguardando para usar ", ["tool"]],
+        "update": "Aguardando para atualizar o progresso"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Aguardando a saída…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

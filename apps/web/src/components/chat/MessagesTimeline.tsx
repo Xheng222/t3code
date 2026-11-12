@@ -43,7 +43,13 @@ import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRunt
 import { observeResize } from "~/lib/observeResize";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useForkTimeline, useForkTimelinePresentation } from "./MessagesTimeline.fork";
+import {
+  forkTimelineItemType,
+  useForkTimeline,
+  useForkTimelinePresentation,
+} from "./MessagesTimeline.fork";
+import { processAnswerPreview } from "./MessagesTimeline.logic.fork";
+import { isForkTimelineRow, renderForkTimelineRow } from "./MessagesTimeline.rows.fork";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
@@ -106,7 +112,6 @@ import {
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
-  liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
@@ -485,9 +490,29 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // LegendList keys its WeakMap size cache by keyExtractor; a per-mount instance lets
   // unmounted timelines and their detached DOM be collected.
   const [keyExtractor] = useState(createTimelineKeyExtractor);
+  const viewportRef = useRef<TimelineViewport | null>(null);
+  const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const {
+    target: citationTarget,
+    positioning: citationPositioning,
+    onListLoad: onCitationListLoad,
+  } = useAssistantCitationTarget({
+    request: citationRequest,
+    failed: citationHistory._tag === "failed",
+    viewport: timelineViewportElement,
+    onManualNavigation: navigateTimeline,
+  });
   const forkPresentation = useForkTimelinePresentation({
     identity: listIdentityKey,
     timelineEntries,
+    latestRun,
+    isWorking,
+    synced: !syncing,
+    findExpanded,
+    citationPositioning,
   });
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
   // Find open at the opening is part of the snapshot: opening find later
@@ -755,8 +780,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     worktreeSetup,
     toolCallVisibility,
     revealedMessageId,
+    ...forkPresentation.rowsInput,
   });
-  const [rows, fork] = useForkTimeline(forkPresentation, rawRows);
+  const [rows, fork] = useForkTimeline(forkPresentation, rawRows, {
+    expandedWorkGroupIds: paintedExpandedWorkGroupIds,
+    setExpandedWorkGroupIds,
+    workGroupViewState,
+    activeTurnStartedAt,
+    isPreparingWorktree,
+    isCompacting,
+    awaitingUser,
+    pendingApprovals,
+  });
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
   useEffect(
@@ -840,8 +875,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const nextOpening = nextListOpening(listOpening, !showsEmptyState, listIdentityKey);
   if (nextOpening !== listOpening) setListOpening(nextOpening);
   const listOpenedOn = nextOpening.mounted ? nextOpening.identity : null;
-  const viewportRef = useRef<TimelineViewport | null>(null);
-  const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
   const restoreReady = restoringThreadPosition && rows.length > 0;
   // Z: syncs LegendList's scroll position with which thread it shows. The list
   // is not keyed per thread and reports no "new data" event, and the restore
@@ -874,27 +907,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
     viewportRef,
   ]);
 
-  const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
-    null,
-  );
-  const {
-    target: readyCitationRequest,
-    positioning: citationPositioning,
-    onListLoad: onCitationListLoad,
-    alwaysRender: citationAlwaysRender,
-  } = useAssistantCitationTarget({
-    request: citationRequest,
-    phase: citationRequest
-      ? resolveCitationPhase({
-          history: citationHistory,
-          messageId: citationRequest.citation.messageId,
-          entries: timelineEntries,
-          rows,
-        })
-      : null,
-    viewport: timelineViewportElement,
-    onManualNavigation: navigateTimeline,
-  });
+  const citationPhase = citationRequest
+    ? resolveCitationPhase({
+        history: citationHistory,
+        messageId: citationRequest.citation.messageId,
+        entries: timelineEntries,
+        rows,
+      })
+    : null;
+  const citedRowId = citationPhase?._tag === "ready" ? citationPhase.rowId : null;
+  const readyCitationRequest = citedRowId === null ? null : citationTarget;
   const [findListReady, setFindListReady] = useState(false);
   const handleListLoad = () => {
     onCitationListLoad();
@@ -918,7 +940,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const alwaysRenderKeys = [
     ...(firstMessageRow ? [firstMessageRow.id] : []),
     ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
-    ...(citationAlwaysRender?.keys ?? []),
+    ...(readyCitationRequest && citedRowId !== null && citationPositioning ? [citedRowId] : []),
     ...(fullscreenAppRowId === null ? [] : [fullscreenAppRowId]),
     ...new Set(
       [...playingAudioRows].filter(([audio]) => audio.isConnected).map(([, rowId]) => rowId),
@@ -1397,7 +1419,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
-      isWorking && toolCallVisibility === "zen" ? liveAnswerPreview(timelineEntries) : null,
+      isWorking && toolCallVisibility === "zen" ? processAnswerPreview(timelineEntries) : null,
   };
   // Mounted in both the empty and filled timeline so a thread's first turn
   // starts from a baseline instead of a fresh, silent region.
@@ -1950,6 +1972,8 @@ function createTimelineKeyExtractor() {
 // LegendList estimates unmeasured rows from their type's average. Long messages of equal length
 // can differ in height by orders of magnitude, so each gets its own type to avoid nested-update loops.
 function getItemType(item: MessagesTimelineRow) {
+  const forkType = forkTimelineItemType(item);
+  if (forkType !== undefined) return forkType;
   if (item.kind !== "message") return item.kind;
   const lengthBucket = Math.max(0, Math.floor(Math.log2(item.message.text.length / 1000)));
   return lengthBucket < 2
@@ -1958,6 +1982,7 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  if (isForkTimelineRow(row)) return renderForkTimelineRow(row);
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&

@@ -1928,6 +1928,85 @@ code {
   font-family: var(--font-mono);
 }
 
+.process-reasoning .chat-markdown {
+  color: inherit;
+}
+
+.process-reasoning :is(pre, code) {
+  font-style: normal;
+}
+
+.timeline-text-in {
+  animation: timeline-text-in 220ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@keyframes timeline-text-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-text-in {
+    animation: none;
+  }
+}
+
+/* A timeline window shows its content up to a line budget, faded at the cut end; a peek, which never
+   opens, cuts clean, and an ellipsis window ends its last line with an ellipsis once it rests.
+   Timeline motion animates its height and `--window-fade` inline; at rest its state's rules apply. */
+.timeline-window {
+  --window-fade: 0;
+  position: relative;
+  overflow: hidden;
+}
+.timeline-window[data-window-open="false"] {
+  max-height: calc((var(--window-lines) + 1) * 1lh);
+}
+.timeline-window[data-window-open="false"][data-window-over] {
+  --window-fade: 1;
+  max-height: calc(var(--window-lines) * 1lh);
+}
+.timeline-window[data-window-over] {
+  cursor: pointer;
+}
+.timeline-window[data-window-over][data-window-open="true"]:not([data-window-animating]) {
+  cursor: auto;
+}
+.timeline-window:has(> button:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.timeline-window[data-window-anchor="end"][data-window-over] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.timeline-window > * {
+  flex-shrink: 0;
+}
+.timeline-window[data-window-over]:not([data-window-ellipsis]):is(
+    [data-window-open="false"],
+    [data-window-animating]
+  ) {
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--window-fade) * 2lh), transparent);
+}
+.timeline-window[data-window-anchor="end"][data-window-over]:not([data-window-ellipsis]):is(
+    [data-window-open="false"],
+    [data-window-animating]
+  ) {
+  mask-image: linear-gradient(to top, black calc(100% - var(--window-fade) * 2lh), transparent);
+}
+.timeline-window[data-window-ellipsis][data-window-over][data-window-open="false"]:not(
+    [data-window-animating]
+  )
+  > [data-window-content] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--window-lines);
+  overflow: hidden;
+}
+
 /* Code blocks in chat carry the size preference. Scoped to chat markdown
    rather than every pre: a global rule would beat text-size utilities and
    inherited sizes on unrelated pre surfaces (terminal previews, approvals).
@@ -2481,8 +2560,8 @@ code {
     }
   }
 
-  [data-streaming-presentation] .chat-markdown[data-streaming] > *,
-  [data-streaming-presentation]
+  :is([data-streaming-presentation], .process-reasoning) .chat-markdown[data-streaming] > *,
+  :is([data-streaming-presentation], .process-reasoning)
     .chat-markdown[data-streaming]
     :is(.chat-markdown-shiki, .chat-markdown-mermaid) {
     transition: none;
