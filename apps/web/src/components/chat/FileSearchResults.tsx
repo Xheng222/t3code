@@ -74,7 +74,7 @@ function FilePath(props: { readonly path: string; readonly className?: string })
 }
 
 const resultsClassName =
-  "max-h-96 overflow-y-auto font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed select-text";
+  "font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed select-text";
 
 export function FileSearchResults(props: {
   readonly pattern: string | undefined;
