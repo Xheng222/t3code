@@ -54,9 +54,11 @@ import {
   forkTimelineItemType,
   useForkTimeline,
   useForkTimelinePresentation,
+  useForkTimelineSettle,
 } from "./MessagesTimeline.fork";
 import { processAnswerPreview } from "./MessagesTimeline.logic.fork";
 import { isForkTimelineRow, renderForkTimelineRow } from "./MessagesTimeline.rows.fork";
+import { TimelineDisclosureIndicator } from "./timelineMotion.fork";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
@@ -97,8 +99,6 @@ import {
   MessageSquareIcon,
   MessagesSquareIcon,
   Minimize2Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
 } from "lucide-react";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
@@ -533,7 +533,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (settings) => settings.openThreadsAtLastUserMessage,
   );
   const viewportRef = useRef<TimelineViewport | null>(null);
-  const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const navigateTimeline = () => {
+    listRef.current?.cancelScroll();
+    viewportRef.current?.navigate({ releasesFollow: true });
+  };
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
@@ -556,6 +559,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     findExpanded,
     citationPositioning,
   });
+  const { captureDisclosure: captureForkDisclosure } = forkPresentation;
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
   // Find open at the opening is part of the snapshot: opening find later
   // announces its own navigation (threadFindStore's announceOpening).
@@ -622,6 +626,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const findActive = findExpanded;
 
   const preserveDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
+    if (captureForkDisclosure(anchorKey)) return;
     const list = listRef.current;
     if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
     list.cancelScroll();
@@ -810,11 +815,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
     expandedWorkGroupIds: paintedExpandedWorkGroupIds,
     setExpandedWorkGroupIds,
     workGroupViewState,
+    restoringThreadPosition,
+    prefersReducedMotion,
     activeTurnStartedAt,
     isPreparingWorktree,
     isCompacting,
     awaitingUser,
     pendingApprovals,
+    navigateTimeline,
   });
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
@@ -922,6 +930,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const nextOpening = nextListOpening(listOpening, !showsEmptyState, listIdentityKey);
   if (nextOpening !== listOpening) setListOpening(nextOpening);
   const listOpenedOn = nextOpening.mounted ? nextOpening.identity : null;
+  useForkTimelineSettle(forkPresentation, showsEmptyState);
   // The list can attach twice on a cold open; a restore holding the first viewport would
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
@@ -1022,6 +1031,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const firstMessageRow = rows.find(isMessageRow);
   const lastMessageRow = rows.findLast(isMessageRow);
   const alwaysRenderKeys = [
+    ...fork.alwaysRenderKeys,
     ...(firstMessageRow ? [firstMessageRow.id] : []),
     ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
     ...(readyCitationRequest && citedRowId !== null && citationPositioning ? [citedRowId] : []),
@@ -1126,9 +1136,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
     minimapRef.current?.setCurrentIndex(nextCurrentIndex);
     // The exact bottom, not the follow re-arm zone: Next can still scroll inside that zone.
+    // Following counts as the end, or each smooth follow scroll re-renders the minimap twice.
     minimapRef.current?.setAtEnd(
-      viewport !== undefined &&
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1,
+      liveFollowEnabled ||
+        (viewport !== undefined &&
+          viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1),
     );
   });
 
@@ -1406,7 +1418,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !liveFollowEnabled ||
     fullscreenAppRowId !== null
       ? false
-      : (isWorking || forkPresentation.visit.pending.size > 0) &&
+      : isWorking &&
           !syncing &&
           !prefersReducedMotion &&
           settlingListIdentity === null &&
@@ -1686,40 +1698,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
         dispatchHistoryAutoLoadStable("intent-up");
       }
     });
+    const detachFork = fork.attach(viewport, list);
     const detachViewport = viewport ? onViewportAttach?.(viewport) : undefined;
     const stopRememberingRelease = viewport?.onFollowReleased(rememberReleasedPosition);
-    let contentSizeFrame: number | null = null;
-    // LegendList lays rows out from layout effects; the next frame sees them settled.
-    let scheduledData: unknown = null;
-    const scheduleContentSizeChanged = () => {
-      if (!list) return;
-      const laidOutData = list.getState().data;
-      if (contentSizeFrame !== null) {
-        if (scheduledData === laidOutData) return;
-        cancelAnimationFrame(contentSizeFrame);
-      }
-      scheduledData = laidOutData;
-      contentSizeFrame = requestAnimationFrame(() => {
-        contentSizeFrame = null;
-        handleContentSizeChanged(laidOutData);
-      });
-    };
-    const stopListeningToContentSize = list
-      ?.getState()
-      .listen("totalSize", () => scheduleContentSizeChanged());
     const stopListeningToHeaderSize = list?.getState().listen("headerSize", (size) => {
       headerSizeRef.current = Number.isFinite(size) ? size : 0;
     });
-    scheduleContentSizeChanged();
+    const detachForkAfterFollow = fork.attachAfterFollow(viewport, list, handleContentSizeChanged);
     return () => {
-      stopListeningToContentSize?.();
+      detachForkAfterFollow();
+      detachFork();
       stopListeningToHeaderSize?.();
       stopListeningToViewportNavigation?.();
       stopPreservingReadingPosition?.();
       stopRememberingRelease?.();
       cancelAutoLoadSettleFrame();
       headerSizeRef.current = 0;
-      if (contentSizeFrame !== null) cancelAnimationFrame(contentSizeFrame);
       detachViewport?.();
       viewport?.dispose();
       if (viewportRef.current === viewport) viewportRef.current = null;
@@ -1838,7 +1832,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <TimelineRowContent row={item} exiting={fork.exits.has(item.id)} />
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1850,7 +1844,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
-    forkRowState: fork.rowState,
+    forkFrameState: fork.frameState,
   };
   const timelineListFooter = (
     <TimelineListFooter
@@ -1984,6 +1978,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               )}
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
+              {...fork.listProps({ onItemSizeChanged: handleItemSizeChanged })}
             />
             {timelineScrollNode ? (
               <TimelineMinimap
@@ -2159,8 +2154,14 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
-const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
-  if (isForkTimelineRow(row)) return renderForkTimelineRow(row);
+const TimelineRowContent = memo(function TimelineRowContent({
+  row,
+  exiting = false,
+}: {
+  row: TimelineRow;
+  exiting?: boolean;
+}) {
+  if (isForkTimelineRow(row)) return renderForkTimelineRow(row, exiting);
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2203,12 +2204,14 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           ? "group/assistant"
           : null,
       )}
-      data-timeline-row-id={row.id}
-      data-timeline-row-kind={row.kind}
+      data-timeline-row-id={exiting ? undefined : row.id}
+      data-timeline-row-kind={exiting ? undefined : row.kind}
       data-message-id={
-        row.kind === "message" || row.kind === "assistant-meta" ? row.message.id : undefined
+        !exiting && (row.kind === "message" || row.kind === "assistant-meta")
+          ? row.message.id
+          : undefined
       }
-      data-message-role={row.kind === "message" ? row.message.role : undefined}
+      data-message-role={!exiting && row.kind === "message" ? row.message.role : undefined}
     >
       {isWorkLogRow ? (
         <WorkLogBlock
@@ -2444,7 +2447,6 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
     ctx.onToggleAttemptFold(row.attemptId),
   );
   const reasonId = useId();
-  const Chevron = row.expanded ? ChevronDownIcon : ChevronRightIcon;
 
   return (
     <div className="border-b border-border/60 pb-1 pe-0.5">
@@ -2462,7 +2464,7 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
         <span className="flex min-w-0 items-center gap-1 wrap-anywhere">
           {row.label}
           {error ? ` · ${error}` : ""}
-          <Chevron className="size-3.5 shrink-0" />
+          <TimelineDisclosureIndicator className="size-3.5 shrink-0" expanded={row.expanded} />
         </span>
         {error ? null : (
           <span id={reasonId} className="min-w-0 wrap-anywhere text-xs text-muted-foreground">

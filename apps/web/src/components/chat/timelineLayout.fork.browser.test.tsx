@@ -1,0 +1,525 @@
+import { expect, it, vi } from "vite-plus/test";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
+import { createTimelineLayout } from "./timelineLayout.fork";
+import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+
+/** A viewport and a layout coordinator over a list of `rows()`, without navigation or RPCs. */
+async function mountLayout(
+  cleanup: AsyncDisposableStack,
+  options: {
+    rows: () => readonly MessagesTimelineRow[];
+    animate?: () => boolean;
+    onExited?: () => void;
+  },
+) {
+  const screen = cleanup.use(await render(<div data-testid="viewport" />, { router: false }));
+  cleanup.use(stubGlobal("ResizeObserver", undefined));
+  cleanup.use(fakeTimers());
+  const viewport = screen.container.querySelector<HTMLDivElement>("[data-testid=viewport]")!;
+  const sizes = new Map<string, number>();
+  const motion = createTimelineLayout({
+    animate: options.animate ?? (() => true),
+    onPins: () => {},
+    onExited: options.onExited ?? (() => {}),
+  });
+  cleanup.defer(
+    motion.attach(
+      { scrollNode: viewport, layoutChanged: () => {} },
+      {
+        getState: () => ({
+          startBuffered: 0,
+          endBuffered: options.rows().length - 1,
+          indexByKey: (id) => {
+            const index = options.rows().findIndex((row) => row.id === id);
+            return index < 0 ? undefined : index;
+          },
+          sizeAtIndex: (index) => sizes.get(options.rows()[index]!.id) ?? 0,
+        }),
+        setItemSize: (id, size) => {
+          sizes.set(id, size.height);
+        },
+      },
+    ),
+  );
+  const makeRow = (height: number) => {
+    const element = document.createElement("div");
+    const content = document.createElement("div");
+    content.style.height = `${height}px`;
+    element.append(content);
+    viewport.append(element);
+    return { element, content };
+  };
+  return { viewport, motion, sizes, makeRow };
+}
+
+it("preserves measured sizes through collapse and a delayed remount, and reopens rows that left unanimated from nothing", async () => {
+  const header: MessagesTimelineRow = { kind: "working", id: "header", createdAt: null };
+  const body: MessagesTimelineRow = { kind: "working", id: "body", createdAt: null };
+  const expanded = [header, body];
+  const collapsed = [header];
+  let data = expanded;
+  let detachBody = () => {};
+  const headerHeightsAtExit: number[] = [];
+  let animating = true;
+  await using cleanup = new AsyncDisposableStack();
+  const { motion, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => data,
+    animate: () => animating,
+    onExited: () => {
+      headerHeightsAtExit.push(sizes.get(header.id)!);
+      detachBody();
+      bodyDom.element.remove();
+      data = collapsed;
+      motion.setRows(data, data, new Set(), false);
+    },
+  });
+  sizes.set(header.id, 40).set(body.id, 120);
+  const headerDom = makeRow(40);
+  const indicator = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  indicator.dataset.expanded = "true";
+  headerDom.content.append(indicator);
+  const angle = () => Number(indicator.style.transform.match(/rotate\((.*)deg\)/)?.[1]);
+  let bodyDom = makeRow(120);
+  cleanup.defer(motion.register(header.id, headerDom.element, headerDom.content));
+  cleanup.defer(motion.registerIndicator(indicator));
+  await act(() => {
+    detachBody = motion.register(body.id, bodyDom.element, bodyDom.content);
+    motion.setRows(data, data, new Set(), false);
+  });
+  await act(() => {
+    motion.capture(header.id);
+    motion.setIndicatorExpanded(indicator, false);
+    headerDom.content.style.height = "20px";
+    motion.setRows(expanded, collapsed, new Set([body.id]), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(sizes.get(body.id)).toBe(0);
+  expect(headerHeightsAtExit).toEqual([20]);
+  expect(angle()).toBe(0);
+  await act(() => {
+    motion.capture(header.id);
+    motion.setIndicatorExpanded(indicator, true);
+    data = expanded;
+    motion.setRows(data, data, new Set(), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(angle()).toBe(0);
+  bodyDom = makeRow(120);
+  await act(() => {
+    detachBody = motion.register(body.id, bodyDom.element, bodyDom.content);
+  });
+  cleanup.defer(() => detachBody());
+  expect(bodyDom.element.style.height).toBe("0px");
+  await act(() => vi.advanceTimersByTimeAsync(80));
+  expect(bodyDom.element.offsetHeight).toBeGreaterThan(0);
+  expect(bodyDom.element.offsetHeight).toBeLessThan(120);
+  expect(Math.abs(bodyDom.element.offsetHeight / 120 - angle() / 90)).toBeLessThan(0.01);
+  const partialHeight = bodyDom.element.offsetHeight;
+  const partialAngle = angle();
+  await act(() => {
+    motion.capture(header.id);
+    motion.setIndicatorExpanded(indicator, false);
+    motion.setRows(expanded, collapsed, new Set([body.id]), false);
+  });
+  expect(bodyDom.element.offsetHeight).toBe(partialHeight);
+  expect(angle()).toBe(partialAngle);
+  await act(() => vi.advanceTimersByTimeAsync(64));
+  expect(bodyDom.element.offsetHeight).toBeLessThan(partialHeight);
+  expect(angle()).toBeLessThan(partialAngle);
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(bodyDom.element.isConnected).toBe(false);
+  expect(angle()).toBe(0);
+  // A thread opening replaces rows without motion; a row it removed opens again from nothing.
+  animating = false;
+  bodyDom = makeRow(120);
+  await act(() => {
+    data = expanded;
+    motion.setRows(data, data, new Set(), false);
+    detachBody = motion.register(body.id, bodyDom.element, bodyDom.content);
+  });
+  await act(() => {
+    detachBody();
+    bodyDom.element.remove();
+    data = collapsed;
+    motion.setRows(data, data, new Set(), false);
+  });
+  animating = true;
+  await act(() => {
+    motion.capture(header.id);
+    data = expanded;
+    motion.setRows(data, data, new Set(), false);
+  });
+  bodyDom = makeRow(120);
+  await act(() => {
+    detachBody = motion.register(body.id, bodyDom.element, bodyDom.content);
+  });
+  expect(bodyDom.element.style.height).toBe("0px");
+});
+
+it("closes a shrinking row's trailing space, and unrolls a group's entry from its header", async () => {
+  let rows: MessagesTimelineRow[] = [
+    {
+      kind: "work-toggle",
+      id: "row",
+      groupId: "group",
+      summary: "Ran 1 command",
+      summaryKind: "command",
+      hiddenCount: 1,
+      hasFailure: false,
+      expanded: false,
+      createdAt: "2026-11-10T00:00:00Z",
+    },
+  ];
+  await using cleanup = new AsyncDisposableStack();
+  const { motion, sizes, makeRow } = await mountLayout(cleanup, { rows: () => rows });
+  sizes.set("row", 120);
+  const { element, content } = makeRow(120);
+  cleanup.defer(motion.register("row", element, content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  await act(() => {
+    motion.capture("row");
+    content.style.height = "40px";
+    motion.layoutChanged();
+  });
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  expect(element.offsetHeight).toBeGreaterThan(40);
+  expect(element.offsetHeight).toBeLessThan(120);
+  expect(element.style.maskImage).toBe("");
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(element.style.height).toBe("");
+  expect(sizes.get("row")).toBe(40);
+
+  await act(() => {
+    motion.capture("row");
+    content.style.height = "120px";
+    motion.layoutChanged();
+  });
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(sizes.get("row")).toBe(120);
+  const reply = makeRow(160);
+  await act(() => {
+    motion.capture("row");
+    content.style.height = "40px";
+    cleanup.defer(motion.register("reply", reply.element, reply.content));
+    rows = [...rows, { kind: "working", id: "reply", createdAt: null }];
+    motion.setRows(rows, rows, new Set(), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  expect(element.offsetHeight).toBeGreaterThan(40);
+  expect(element.offsetHeight).toBeLessThan(120);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+
+  await act(() => {
+    motion.capture("row");
+    content.style.height = "120px";
+    motion.layoutChanged();
+  });
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  const entry = makeRow(160);
+  await act(() => {
+    cleanup.defer(motion.register("entry", entry.element, entry.content));
+    rows = [
+      rows[0]!,
+      {
+        kind: "work",
+        id: "entry",
+        groupId: "group",
+        groupedEntries: [],
+        isExpandedToolGroup: true,
+        createdAt: "2026-11-10T00:00:00Z",
+      },
+      ...rows.slice(1),
+    ];
+    motion.setRows(rows, rows, new Set(), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  // It shows its bottom part first, as if coming out from under the header.
+  const shown = entry.element.offsetHeight;
+  expect(shown).toBeGreaterThan(0);
+  expect(shown).toBeLessThan(160);
+  expect(entry.content.style.translate).toBe(`0px ${shown - 160}px`);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(entry.element.style.height).toBe("");
+  expect(entry.content.style.translate).toBe("");
+});
+
+it("preserves input and reply geometry while surrounding process rows close", async () => {
+  const rows: MessagesTimelineRow[] = ["first", "input", "last", "reply"].map((id) => ({
+    kind: "working",
+    id,
+    createdAt: null,
+  }));
+  let data = rows;
+  const collapsed = rows.filter((row) => row.id === "input" || row.id === "reply");
+  let finalGeometry:
+    | { inputTop: number; inputHeight: number; replyTop: number; replyHeight: number }
+    | undefined;
+  await using cleanup = new AsyncDisposableStack();
+  const { viewport, motion, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => data,
+    onExited: () => {
+      const top = viewport.getBoundingClientRect().top;
+      finalGeometry = {
+        inputTop: input.element.getBoundingClientRect().top - top,
+        inputHeight: input.element.offsetHeight,
+        replyTop: reply.element.getBoundingClientRect().top - top,
+        replyHeight: reply.element.offsetHeight,
+      };
+      first.element.remove();
+      last.element.remove();
+      data = collapsed;
+      motion.setRows(data, data, new Set(), false);
+    },
+  });
+  const addRow = (id: string, height: number) => {
+    sizes.set(id, height);
+    return { id, ...makeRow(height) };
+  };
+  const first = addRow("first", 100);
+  const input = addRow("input", 40);
+  const last = addRow("last", 200);
+  const reply = addRow("reply", 800);
+  for (const row of [first, input, last, reply])
+    cleanup.defer(motion.register(row.id, row.element, row.content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  await act(() => {
+    motion.capture(first.id);
+    reply.content.style.height = "810px";
+    motion.setRows(rows, collapsed, new Set([first.id, last.id]), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(80));
+  expect(input.element.offsetHeight).toBe(40);
+  expect(input.element.style.maskImage).toBe("");
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(finalGeometry).toEqual({ inputTop: 0, inputHeight: 40, replyTop: 40, replyHeight: 810 });
+});
+
+it("opens and closes rows on both sides of a row that keeps its height together", async () => {
+  const row = (id: string): MessagesTimelineRow => ({ kind: "working", id, createdAt: null });
+  const [fold, before, render, after, reply] = ["fold", "before", "render", "after", "reply"].map(
+    row,
+  ) as [
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+  ];
+  const collapsed = [fold, render, reply];
+  const expanded = [fold, before, render, after, reply];
+  let data = collapsed;
+  await using cleanup = new AsyncDisposableStack();
+  const { motion, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => data,
+    onExited: () => {
+      data = collapsed;
+      motion.setRows(data, data, new Set(), false);
+    },
+  });
+  const heights = { fold: 24, before: 100, render: 300, after: 200, reply: 50 };
+  const dom = new Map<string, ReturnType<typeof makeRow>>();
+  const mount = (id: keyof typeof heights) => {
+    const created = makeRow(heights[id]);
+    dom.set(id, created);
+    cleanup.defer(motion.register(id, created.element, created.content));
+  };
+  for (const id of ["fold", "render", "reply"] as const) {
+    sizes.set(id, heights[id]);
+    mount(id);
+  }
+  await act(() => motion.setRows(data, data, new Set(), false));
+  const height = (id: string) => dom.get(id)!.element.offsetHeight;
+  const expectTogether = () => {
+    expect(height("render")).toBe(300);
+    expect(height("before")).toBeGreaterThan(0);
+    expect(height("before")).toBeLessThan(100);
+    expect(Math.abs(height("before") / 100 - height("after") / 200)).toBeLessThan(0.02);
+  };
+
+  await act(() => {
+    motion.capture(fold.id);
+    data = expanded;
+    motion.setRows(data, data, new Set(), false);
+  });
+  await act(() => {
+    mount("before");
+    mount("after");
+  });
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  expectTogether();
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect([height("before"), height("render"), height("after")]).toEqual([100, 300, 200]);
+
+  await act(() => {
+    motion.capture(fold.id);
+    motion.setRows(expanded, collapsed, new Set([before.id, after.id]), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  expectTogether();
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(data).toBe(collapsed);
+});
+
+it("replaces a run of rows in place, the old ones closing while the new ones open", async () => {
+  const row = (id: string): MessagesTimelineRow => ({ kind: "working", id, createdAt: null });
+  const [header, first, second, third, fourth] = ["header", "e1", "e2", "e3", "e4"].map(row) as [
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+    MessagesTimelineRow,
+  ];
+  let data = [header, first, second];
+  await using cleanup = new AsyncDisposableStack();
+  const { motion, sizes, makeRow } = await mountLayout(cleanup, { rows: () => data });
+  const dom = new Map<string, ReturnType<typeof makeRow>>();
+  const mount = (id: string, height: number) => {
+    const created = makeRow(height);
+    dom.set(id, created);
+    cleanup.defer(motion.register(id, created.element, created.content));
+  };
+  for (const [id, height] of [
+    ["header", 24],
+    ["e1", 40],
+    ["e2", 40],
+  ] as const) {
+    sizes.set(id, height);
+    mount(id, height);
+  }
+  await act(() => motion.setRows(data, data, new Set(), false));
+  await act(() => {
+    data = [header, first, second, third, fourth];
+    motion.setRows(data, [header, third, fourth], new Set([first.id, second.id]), false);
+  });
+  await act(() => {
+    mount("e3", 40);
+    mount("e4", 40);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  const height = (id: string) => dom.get(id)!.element.offsetHeight;
+  expect(height("e2")).toBeLessThan(40);
+  expect(height("e3")).toBeGreaterThan(0);
+  expect(height("e3")).toBeLessThan(40);
+  expect(height("e1") + height("e2") + height("e3") + height("e4")).toBeCloseTo(80, -1);
+});
+
+it("moves a toggled window and its row together", async () => {
+  const rows: MessagesTimelineRow[] = [{ kind: "working", id: "entry", createdAt: null }];
+  await using cleanup = new AsyncDisposableStack();
+  const style = document.createElement("style");
+  style.textContent = `.timeline-window { overflow: hidden; line-height: 10px; }
+    .timeline-window[data-window-open="false"] { max-height: 20px; }`;
+  document.head.append(style);
+  cleanup.defer(() => style.remove());
+  const { motion, sizes, makeRow } = await mountLayout(cleanup, { rows: () => rows });
+  const body = document.createElement("div");
+  const view = document.createElement("div");
+  view.className = "timeline-window";
+  Object.assign(view.dataset, {
+    motionWindow: "",
+    windowOpen: "false",
+    windowOver: "",
+    windowLines: "2",
+  });
+  const text = document.createElement("div");
+  text.dataset.windowContent = "";
+  text.style.height = "100px";
+  view.append(text);
+  const below = document.createElement("div");
+  below.style.height = "30px";
+  body.append(view, below);
+  const entry = makeRow(body);
+  entry.element.dataset.timelineMotionRow = "entry";
+  sizes.set("entry", 50);
+  cleanup.defer(motion.register("entry", entry.element, entry.content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  const toggle = async (open: boolean) => {
+    await act(() => {
+      motion.toggleWindow("entry", view);
+      view.dataset.windowOpen = String(open);
+    });
+    await act(() => vi.advanceTimersByTimeAsync(60));
+    expect(view.offsetHeight).toBeGreaterThan(20);
+    expect(view.offsetHeight).toBeLessThan(100);
+    expect(Math.abs(entry.element.offsetHeight - view.offsetHeight - 30)).toBeLessThanOrEqual(1);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(view.style.height).toBe("");
+  };
+  await toggle(true);
+  expect(sizes.get("entry")).toBe(130);
+  await toggle(false);
+  expect(sizes.get("entry")).toBe(50);
+});
+
+it("preserves a closing group's trailing space through cleanup", async () => {
+  const header: MessagesTimelineRow = {
+    kind: "work-toggle",
+    id: "header",
+    groupId: "group",
+    summary: "Ran 1 command",
+    summaryKind: "command",
+    hiddenCount: 1,
+    hasFailure: false,
+    expanded: false,
+    createdAt: "2026-11-10T00:00:00Z",
+  };
+  const body: MessagesTimelineRow = { kind: "working", id: "body", createdAt: null };
+  const expanded = [header, body];
+  const collapsed = [header];
+  let data = expanded;
+  let beforeCleanup: number | undefined;
+  let heightAfterRemoval: number | undefined;
+  let detachBody = () => {};
+  await using cleanup = new AsyncDisposableStack();
+  const { viewport, motion, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => data,
+    onExited: () => {
+      beforeCleanup = followingTop();
+      detachBody();
+      bodyDom.element.remove();
+      data = collapsed;
+      heightAfterRemoval = data.reduce((total, row) => total + (sizes.get(row.id) ?? 0), 0);
+      motion.setRows(data, data, new Set(), false);
+    },
+  });
+  sizes.set(header.id, 24).set(body.id, 120);
+  const headDom = makeRow(24);
+  const bodyDom = makeRow(120);
+  const following = document.createElement("p");
+  following.textContent = "Following reply";
+  following.style.margin = "0";
+  viewport.append(following);
+  const followingTop = () =>
+    following.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+  cleanup.defer(motion.register(header.id, headDom.element, headDom.content));
+  detachBody = motion.register(body.id, bodyDom.element, bodyDom.content);
+  cleanup.defer(() => detachBody());
+  await act(() => motion.setRows(expanded, expanded, new Set(), false));
+  const bodyTop = bodyDom.content.getBoundingClientRect().top;
+  await act(() => {
+    motion.capture(header.id);
+    headDom.content.style.height = "32px";
+    motion.setRows(expanded, collapsed, new Set([body.id]), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(80));
+  expect(bodyDom.content.getBoundingClientRect().top).toBe(bodyTop);
+  expect(followingTop()).toBeGreaterThanOrEqual(32);
+  const reversingTop = followingTop();
+  await act(() => {
+    motion.capture(header.id);
+    headDom.content.style.height = "24px";
+    motion.setRows(expanded, expanded, new Set(), false);
+  });
+  expect(followingTop()).toBe(reversingTop);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(followingTop()).toBe(144);
+  await act(() => {
+    motion.capture(header.id);
+    headDom.content.style.height = "32px";
+    motion.setRows(expanded, collapsed, new Set([body.id]), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(beforeCleanup).toBe(32);
+  expect(heightAfterRemoval).toBe(32);
+  expect(followingTop()).toBe(32);
+});
