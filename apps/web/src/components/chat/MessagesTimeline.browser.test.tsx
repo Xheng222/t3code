@@ -53,6 +53,7 @@ import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import {
   THOUGHT_PREVIEW_MAX_LENGTH,
   THOUGHT_PREVIEW_SOURCE_MAX_LENGTH,
+  sliceThoughtPreviewSource,
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
@@ -347,6 +348,7 @@ describe("MessagesTimeline work rows", () => {
           <MessagesTimeline {...props} timelineEntries={entries} />
         </RegistryContext>,
       );
+      await screen.getByRole("button", { name: /^Read 1 thread/ }).click();
       await expect
         .element(screen.getByRole("link", { name: "Recorded title" }))
         .toHaveAttribute("href", href);
@@ -398,7 +400,7 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
-  it.each([13, 20])("only scrolls groups well above the height cap (%i tools)", async (count) => {
+  it.each([13, 20])("opens every tool of a long group in place (%i tools)", async (count) => {
     await using screen = await renderTimeline(
       Array.from({ length: count }, (_, index) =>
         work(`tool-${index}`, {
@@ -412,12 +414,11 @@ describe("MessagesTimeline work rows", () => {
     await click(
       screen.container.querySelector<HTMLElement>('[data-timeline-row-kind="work-toggle"] button')!,
     );
-    const group = screen.container.querySelector<HTMLElement>("[data-tool-group-scroll]")!;
-    const shouldScroll = count === 20;
-    await vi.waitFor(() => {
-      expect(group.scrollHeight).toBeGreaterThanOrEqual(count * 24);
-      expect(group.scrollHeight > group.clientHeight).toBe(shouldScroll);
-    });
+    // Process groups open their tools as timeline rows rather than in a capped scroller.
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll("[data-work-entry-id]")).toHaveLength(count),
+    );
+    expect(screen.container.querySelector("[data-tool-group-scroll]")).toBeNull();
   });
 
   it("wraps a clipped notice in place and collapses it again", async () => {
@@ -591,7 +592,8 @@ describe("MessagesTimeline work rows", () => {
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    // The fold also holds the turn's earlier reply, so smooth follow crosses thousands of pixels.
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2), { timeout: 3_000 });
   });
 
   it.each(["delegated", "legacy", "missing"] as const)(
@@ -901,6 +903,7 @@ describe("MessagesTimeline work rows", () => {
         detail: "TOOL_OUTPUT_MARKER",
       }),
     ]);
+    await screen.getByRole("button", { name: /Ran 1 command/ }).click();
     const toggle = screen.button(/npm test/);
     await click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -931,7 +934,8 @@ describe("MessagesTimeline work rows", () => {
         }),
       }),
     ]);
-    await click(screen.button("Web search"));
+    await click(screen.button("Searched the web 1 time"));
+    await click(screen.button("Search"));
     const link = [...screen.container.querySelectorAll("a")].find(
       (anchor) => anchor.textContent === "Example Domain",
     );
@@ -972,12 +976,20 @@ describe("MessagesTimeline work rows", () => {
         }),
       ];
     };
+    const openGroup = (screen: { container: HTMLElement }) =>
+      click(
+        screen.container.querySelector<HTMLElement>(
+          '[data-timeline-row-kind="work-toggle"] button',
+        )!,
+      );
     // ACP searches put the pattern in the title, so with no results there is nothing to expand.
+    // A process entry names only what was searched.
     for (const [label, fields] of [
-      ["Searched FIXME", { title: "Searched FIXME", pattern: "FIXME" }],
-      ["Searched TODO", { status: "interrupted", title: "Searched TODO", pattern: "TODO" }],
+      ["FIXME", { title: "Searched FIXME", pattern: "FIXME" }],
+      ["TODO", { status: "interrupted", title: "Searched TODO", pattern: "TODO" }],
     ] as const) {
       await using screen = await renderTimeline(searchRow(fields));
+      await openGroup(screen);
       await vi.waitFor(() => expect(screen.text()).toContain(label));
       const toggles = screen
         .buttons(new RegExp(label))
@@ -992,7 +1004,8 @@ describe("MessagesTimeline work rows", () => {
         results: [{ fileName: "src/a.ts", line: 3, preview: "const needle = 1;" }],
       }),
     );
-    await click(screen.button(/Searched needle/));
+    await openGroup(screen);
+    await click(screen.button(/needle/));
     await vi.waitFor(() => expect(screen.text()).toContain("const needle = 1;"));
   });
 });
@@ -1990,28 +2003,56 @@ describe("MessagesTimeline citations", () => {
       .toBeVisible();
   });
 
-  it("lands a citation present at mount under StrictMode", async () => {
-    await using _screen = await renderElement(
+  it("lands a citation present at mount under StrictMode, then presents turns normally", async () => {
+    const props = baseProps();
+    const ui = (later: Entry[] = []) => (
       <StrictMode>
         <MessagesTimeline
-          {...baseProps()}
+          {...props}
+          isWorking={later.length > 0}
+          runlessWorkActive={later.length > 0}
           timelineEntries={[
             message("A question", {}, "question"),
             message("the cited answer", { role: "assistant" }, "cited"),
+            ...later,
           ]}
           citationRequest={CITATION_REQUEST}
           citationHistory={{ _tag: "found" }}
         />
-      </StrictMode>,
-      // The test router mounts route content without StrictMode's effect replay.
-      { router: false },
+      </StrictMode>
     );
+    // The test router mounts route content without StrictMode's effect replay.
+    await using screen = await renderElement(ui(), { router: false });
     // StrictMode replays effect cleanups on mount; the activation must survive them.
     await vi.waitFor(() =>
       expect(document.querySelector("[data-citation-highlighted]")?.textContent).toContain(
         "the cited answer",
       ),
     );
+    // The citation stays in the URL after it lands; a streaming reply holds the work after it again.
+    await screen.rerender(
+      ui([
+        message("Still streaming", { role: "assistant", streaming: true }, "next-reply"),
+        work("later-command", {
+          command: "echo later",
+          label: "Ran echo",
+          tone: "tool",
+          itemType: "command_execution",
+          toolLifecycleStatus: "inProgress",
+          projectedItem: v2Item("command_execution", {
+            input: "echo later",
+            output: "",
+            status: "running",
+          }),
+        }),
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(
+        screen.container.querySelector('[data-timeline-row-id="entry-next-reply"]'),
+      ).not.toBeNull(),
+    );
+    expect(screen.text()).not.toContain("echo later");
   });
 
   it("moves focus to the cited response so screen readers follow it", async () => {
@@ -3005,26 +3046,9 @@ describe("compact reasoning math", () => {
     ).toEqual(expected);
   });
 
-  it("does not split a surrogate pair at the reasoning preview source limit", async () => {
-    setup();
-    const prefix = `[l](${"u".repeat(8_100)}) `;
-    const filler = "c".repeat(THOUGHT_PREVIEW_SOURCE_MAX_LENGTH - 1 - prefix.length);
-    await using screen = await renderTimeline(
-      [
-        work("thought-1", {
-          label: "Thinking",
-          tone: "thinking",
-          itemType: "reasoning",
-          toolLifecycleStatus: "inProgress",
-          detail: `${prefix}${filler}😀 tail`,
-        }),
-      ],
-      { isWorking: true },
-    );
-    await vi.waitFor(() => {
-      expect(screen.text()).toContain(`l ${filler}`);
-    });
-    expect(screen.text()).not.toContain("\uFFFD");
+  it("does not split a surrogate pair at the reasoning preview source limit", () => {
+    const kept = "c".repeat(THOUGHT_PREVIEW_SOURCE_MAX_LENGTH - 1);
+    expect(sliceThoughtPreviewSource(`${kept}😀 tail`)).toBe(kept);
   });
 });
 
@@ -3481,7 +3505,7 @@ it("opens adjacent subagent previews without repeating the hover delay", async (
   }));
   await using screen = await renderTimeline(entries);
   await screen.getByRole("button", { name: /Worked for/ }).click();
-  await screen.getByRole("button", { name: "2 subagents", exact: true }).click();
+  await screen.getByRole("button", { name: /^Ran 2 subagents/ }).click();
   using _timers = fakeTimers();
   const first = screen.getByRole("button", { name: "Open Review implementation" });
   const second = screen.getByRole("button", { name: "Open Check edge cases" });
