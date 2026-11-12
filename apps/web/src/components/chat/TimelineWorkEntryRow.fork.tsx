@@ -1,5 +1,6 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogIcon, WorkLogRow } from "./WorkLog";
+import { TimelineDisclosure, TimelineDisclosureIndicator } from "./timelineMotion.fork";
 import {
   getQuestionAnswerPreview,
   getQuestionTextPreview,
@@ -30,13 +31,7 @@ import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { workGroupImageGallery } from "./markdownImageGallery";
 import { McpSignInAction } from "./McpSignInAction";
 import * as DateTime from "effect/DateTime";
-import {
-  ChevronRightIcon,
-  CircleAlertIcon,
-  ExternalLinkIcon,
-  XIcon,
-  RotateCcwIcon,
-} from "lucide-react";
+import { CircleAlertIcon, ExternalLinkIcon, XIcon, RotateCcwIcon } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { observeResize } from "../../lib/observeResize";
 import { workEntryReadOutput } from "./MessagesTimeline.logic";
@@ -562,83 +557,83 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               )}
               aria-hidden
             >
-              <ChevronRightIcon
-                className={cn(
-                  "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
-                  expanded && "rotate-90",
-                )}
+              <TimelineDisclosureIndicator
+                expanded={expanded}
+                className="size-3 text-icon-muted opacity-70"
               />
             </span>
           ) : null}
         </>
       }
     >
-      {expanded && viewedImage && threadRef ? (
-        <WorkLogDetails kind="media">
-          <ChatMarkdownAssetImage
-            environmentId={threadRef.environmentId}
-            resource={viewedImage.resource}
-            alt={viewedImage.alt}
-            srcFragment={viewedImage.srcFragment}
-            workspaceRoot={workspaceRoot}
-            maxHeightRem={16}
-            onImageExpand={expandImage}
-          />
-        </WorkLogDetails>
-      ) : null}
-      {expanded && workEntry.questionAnswer ? (
-        <QuestionAnswerHistory
-          answer={workEntry.questionAnswer}
-          questions={userInputRequestQuestions(workEntry.structuredPayload)}
-        />
-      ) : null}
-      {expanded &&
-      !labelOnly &&
-      !workEntry.questionAnswer &&
-      canExpandProjectedItem &&
-      (expandedBody ||
-        fallbackCommand ||
-        plainOutputFetches ||
-        (workEntry.projectedItem && plainOutput === undefined)) ? (
-        <WorkLogDetails kind={item?.type === "file_change" ? "compact-panel" : "panel"}>
-          {fallbackCommand ? (
-            <ToolCallBody
-              command={fallbackCommand}
-              output={workEntry.detail ?? null}
-              images={[]}
-              environmentId={ctx.activeThreadEnvironmentId}
-              pending={false}
-              error={null}
-              empty
-              running={workEntry.toolLifecycleStatus === "inProgress"}
-            />
-          ) : workEntry.projectedItem && plainOutput === undefined ? (
-            <V2ItemInspector
-              projectedItem={workEntry.projectedItem}
-              environmentId={ctx.activeThreadEnvironmentId}
-              cwd={ctx.markdownCwd}
+      <TimelineDisclosure open={expanded}>
+        {expanded && viewedImage && threadRef ? (
+          <WorkLogDetails kind="media">
+            <ChatMarkdownAssetImage
+              environmentId={threadRef.environmentId}
+              resource={viewedImage.resource}
+              alt={viewedImage.alt}
+              srcFragment={viewedImage.srcFragment}
               workspaceRoot={workspaceRoot}
-              onOpenToolDiff={ctx.onOpenToolDiff}
+              maxHeightRem={16}
               onImageExpand={expandImage}
-              source={ctx.turnItemSource}
             />
-          ) : (
-            <>
-              {expandedBody ? (
-                <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
-              ) : null}
-              {plainOutputFetches && workEntry.projectedItem ? (
-                <FetchedToolOutput
-                  projectedItem={workEntry.projectedItem}
-                  environmentId={ctx.activeThreadEnvironmentId}
-                  onImageExpand={expandImage}
-                  source={ctx.turnItemSource}
-                />
-              ) : null}
-            </>
-          )}
-        </WorkLogDetails>
-      ) : null}
+          </WorkLogDetails>
+        ) : null}
+        {expanded && workEntry.questionAnswer ? (
+          <QuestionAnswerHistory
+            answer={workEntry.questionAnswer}
+            questions={userInputRequestQuestions(workEntry.structuredPayload)}
+          />
+        ) : null}
+        {expanded &&
+        !labelOnly &&
+        !workEntry.questionAnswer &&
+        canExpandProjectedItem &&
+        (expandedBody ||
+          fallbackCommand ||
+          plainOutputFetches ||
+          (workEntry.projectedItem && plainOutput === undefined)) ? (
+          <WorkLogDetails kind={item?.type === "file_change" ? "compact-panel" : "panel"}>
+            {fallbackCommand ? (
+              <ToolCallBody
+                command={fallbackCommand}
+                output={workEntry.detail ?? null}
+                images={[]}
+                environmentId={ctx.activeThreadEnvironmentId}
+                pending={false}
+                error={null}
+                empty
+                running={workEntry.toolLifecycleStatus === "inProgress"}
+              />
+            ) : workEntry.projectedItem && plainOutput === undefined ? (
+              <V2ItemInspector
+                projectedItem={workEntry.projectedItem}
+                environmentId={ctx.activeThreadEnvironmentId}
+                cwd={ctx.markdownCwd}
+                workspaceRoot={workspaceRoot}
+                onOpenToolDiff={ctx.onOpenToolDiff}
+                onImageExpand={expandImage}
+                source={ctx.turnItemSource}
+              />
+            ) : (
+              <>
+                {expandedBody ? (
+                  <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
+                ) : null}
+                {plainOutputFetches && workEntry.projectedItem ? (
+                  <FetchedToolOutput
+                    projectedItem={workEntry.projectedItem}
+                    environmentId={ctx.activeThreadEnvironmentId}
+                    onImageExpand={expandImage}
+                    source={ctx.turnItemSource}
+                  />
+                ) : null}
+              </>
+            )}
+          </WorkLogDetails>
+        ) : null}
+      </TimelineDisclosure>
     </WorkLogRow>
   );
 }
