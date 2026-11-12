@@ -19,13 +19,16 @@ const STATUS_LABEL = {
 export function ThreadDetailsTasks({
   plan,
   compact,
+  alwaysExpanded = false,
 }: {
   readonly plan: TaskListPlan;
   readonly compact: boolean;
+  readonly alwaysExpanded?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [expanded, setExpanded] = useState(false);
+  const [toggled, setExpanded] = useState(false);
+  const expanded = alwaysExpanded || toggled;
   const done = plan.steps.filter((step) => step.status === "completed").length;
   const current =
     plan.steps.find((step) => step.status === "running") ??
@@ -83,6 +86,7 @@ export function ThreadDetailsTasks({
           />
         </Button>
       }
+      {...(alwaysExpanded ? { actions: count } : {})}
     >
       <ul data-thread-details-task-list className="flex max-h-48 flex-col overflow-y-auto text-xs">
         {!expanded && !current ? (
