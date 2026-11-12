@@ -1,4 +1,55 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Infusion",
+        "cogitating": "Cogitation",
+        "contemplating": "Contemplation",
+        "crafting": "Façonnage",
+        "deliberating": "Délibération",
+        "distilling": "Distillation",
+        "fermenting": "Fermentation",
+        "hatching": "Éclosion",
+        "ideating": "Idéation",
+        "marinating": "Marinade",
+        "mulling": "Rumination",
+        "other": "Bricolage",
+        "pondering": "Méditation",
+        "puzzling": "Déchiffrage",
+        "reflecting": "Introspection",
+        "scheming": "Manigances",
+        "simmering": "Mijotage",
+        "sketching": "Esquisse",
+        "untangling": "Démêlage",
+        "weaving": "Tissage"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " dans ", ["target"]],
+  "64083161f012ccf4": ["fichiers ", ["glob"], " dans ", ["target"]],
+  "583d34b1b397e9d2": ["fichiers ", ["glob"]],
+  "3c4fac3281176e96": ["dans ", ["target"]],
+  "191d679d77d4fa30": "Fichier",
+  "2e3718dd7b3ae9c7": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Utilisation du navigateur",
+        "command": "Exécution d’une commande",
+        "create": "Création d’un fichier",
+        "device": "Utilisation de l’appareil",
+        "edit": "Modification de fichiers",
+        "other": "Utilisation d’un outil",
+        "read": "Lecture de fichiers",
+        "search": "Recherche",
+        "tool": ["Utilisation de ", ["tool"]],
+        "update": "Mise à jour de la progression"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "En attente de la sortie…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

@@ -1,4 +1,55 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "Warzy coś",
+        "cogitating": "Rozmyśla",
+        "contemplating": "Kontempluje",
+        "crafting": "Dopracowuje",
+        "deliberating": "Waży argumenty",
+        "distilling": "Destyluje",
+        "fermenting": "Fermentuje",
+        "hatching": "Wykluwa pomysł",
+        "ideating": "Zbiera pomysły",
+        "marinating": "Marynuje",
+        "mulling": "Przemyśliwuje",
+        "other": "Kombinuje",
+        "pondering": "Rozważa",
+        "puzzling": "Główkuje",
+        "reflecting": "Zastanawia się",
+        "scheming": "Knuje",
+        "simmering": "Gotuje się powoli",
+        "sketching": "Szkicuje",
+        "untangling": "Rozplątuje",
+        "weaving": "Tka"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["query"], " w ", ["target"]],
+  "64083161f012ccf4": ["pliki ", ["glob"], " w ", ["target"]],
+  "583d34b1b397e9d2": ["pliki ", ["glob"]],
+  "3c4fac3281176e96": ["w ", ["target"]],
+  "191d679d77d4fa30": "Plik",
+  "2e3718dd7b3ae9c7": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "Używanie przeglądarki",
+        "command": "Uruchamianie polecenia",
+        "create": "Tworzenie pliku",
+        "device": "Używanie urządzenia",
+        "edit": "Edytowanie plików",
+        "other": "Używanie narzędzia",
+        "read": "Odczytywanie plików",
+        "search": "Wyszukiwanie",
+        "tool": ["Używanie ", ["tool"]],
+        "update": "Aktualizowanie postępu"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "Oczekiwanie na dane wyjściowe…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",

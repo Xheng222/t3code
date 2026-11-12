@@ -1,4 +1,55 @@
 {
+  "c1ac25994f5e7d57": [
+    [
+      "verb",
+      "select",
+      {
+        "brewing": "醸成中",
+        "cogitating": "思索中",
+        "contemplating": "沈思中",
+        "crafting": "作り込み中",
+        "deliberating": "検討中",
+        "distilling": "蒸留中",
+        "fermenting": "発酵中",
+        "hatching": "孵化中",
+        "ideating": "構想中",
+        "marinating": "漬け込み中",
+        "mulling": "吟味中",
+        "other": "試行錯誤中",
+        "pondering": "熟考中",
+        "puzzling": "思案中",
+        "reflecting": "内省中",
+        "scheming": "画策中",
+        "simmering": "煮込み中",
+        "sketching": "下書き中",
+        "untangling": "解きほぐし中",
+        "weaving": "編み上げ中"
+      }
+    ]
+  ],
+  "ecc64ca8d2114e59": [["target"], " 内の ", ["query"]],
+  "64083161f012ccf4": [["target"], " 内のファイル ", ["glob"]],
+  "583d34b1b397e9d2": ["ファイル ", ["glob"]],
+  "3c4fac3281176e96": [["target"], " 内"],
+  "191d679d77d4fa30": "ファイル",
+  "2e3718dd7b3ae9c7": [
+    [
+      "action",
+      "select",
+      {
+        "browser": "ブラウザーを使用しています",
+        "command": "コマンドを実行しています",
+        "create": "ファイルを作成しています",
+        "device": "デバイスを使用しています",
+        "edit": "ファイルを編集しています",
+        "other": "ツールを使用しています",
+        "read": "ファイルを読み取っています",
+        "search": "検索しています",
+        "tool": [["tool"], " を使用しています"],
+        "update": "進捗を更新しています"
+      }
+    ]
+  ],
   "6cf49ec93b6c6fe1": "出力を待っています…",
   "0452027d25cecd99": "Command output",
   "5f0d40b5e03b327c": "Tool output",
