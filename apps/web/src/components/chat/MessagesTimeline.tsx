@@ -44,6 +44,7 @@ import { flushSync } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useForkTimeline, useForkTimelinePresentation } from "./MessagesTimeline.fork";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
@@ -170,7 +171,7 @@ import {
 } from "./timelineViewport";
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
-import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
+import { useStableHandoffRuns, useIncrementalTimelineRows } from "./useTimelineRows";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
@@ -503,6 +504,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const openAtLastUserMessage = useClientSettings(
     (settings) => settings.openThreadsAtLastUserMessage,
   );
+  const forkPresentation = useForkTimelinePresentation({
+    identity: listIdentityKey,
+    timelineEntries,
+  });
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
   // Find open at the opening is part of the snapshot: opening find later
   // announces its own navigation (threadFindStore's announceOpening).
@@ -780,7 +785,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const [rows, fork] = useForkTimeline(forkPresentation, rawRows);
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1369,7 +1374,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !liveFollowEnabled ||
     fullscreenAppRowId !== null
       ? false
-      : isWorking &&
+      : (isWorking || forkPresentation.visit.pending.size > 0) &&
           !syncing &&
           !prefersReducedMotion &&
           settlingListIdentity === null &&
@@ -1781,7 +1786,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
-  const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
+  const renderItem = fork.withRowFrame(({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
       <div
@@ -1802,13 +1807,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
         </div>
       </div>
     </TimelineRowCtx>
-  );
+  ));
   const listExtraData = {
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
+    forkRowState: fork.rowState,
   };
   const timelineListFooter = (
     <TimelineListFooter
