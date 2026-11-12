@@ -51,6 +51,23 @@ function HighlightedCommand({ code, theme }: { code: string; theme: "light" | "d
   );
 }
 
+/** The highlighted command without the box around it. */
+export function ShellCommandText({ command }: { command: string }) {
+  const resolvedTheme = useRenderedAppearance();
+  const code = withVisibleControlCharacters(command.trim());
+  if (!code) return null;
+  const plain = <PlainWords code={code} />;
+  return (
+    <div className="text-foreground/85">
+      <RenderErrorBoundary fallback={plain} resetKeys={[code]}>
+        <Suspense fallback={plain}>
+          <HighlightedCommand code={code} theme={resolvedTheme} />
+        </Suspense>
+      </RenderErrorBoundary>
+    </div>
+  );
+}
+
 function CollapsibleCommand({ code }: { code: string }) {
   const resolvedTheme = useRenderedAppearance();
   const plain = <PlainWords code={code} />;

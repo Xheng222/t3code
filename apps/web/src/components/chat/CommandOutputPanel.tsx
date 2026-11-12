@@ -78,14 +78,39 @@ export function CommandOutputPanel(props: {
         </div>
       );
     }
-    return data.running ? null : (
+    // The background work panel shows the running state itself and hides an empty output box.
+    if (data.running && props.resizable) return null;
+    return (
       <div className="text-muted-foreground italic">
-        <T>No output.</T>
+        {data.running ? <T>Waiting for output…</T> : <T>No output.</T>}
       </div>
     );
   }
   // Parse after all hooks to preserve the text/theme compiler cache.
   const spans = terminalOutputSpans(text, TERMINAL_PALETTES[resolvedTheme]);
+  const lines = (
+    <>
+      {data?.output.truncated ? (
+        <div className="italic">
+          <T>Earlier output not shown</T>
+        </div>
+      ) : null}
+      {spans.map((span, index) =>
+        span.style === null ? (
+          span.text
+        ) : (
+          // Spans never reorder and are rebuilt on each update.
+          // oxlint-disable-next-line react/no-array-index-key
+          <span key={index} style={span.style}>
+            {span.text}
+          </span>
+        ),
+      )}
+    </>
+  );
+  if (!props.resizable) {
+    return <div className="min-w-0 wrap-anywhere text-muted-foreground">{lines}</div>;
+  }
   return (
     <>
       <div
@@ -102,24 +127,9 @@ export function CommandOutputPanel(props: {
         )}
         style={{ height }}
       >
-        {data?.output.truncated ? (
-          <div className="italic">
-            <T>Earlier output not shown</T>
-          </div>
-        ) : null}
-        {spans.map((span, index) =>
-          span.style === null ? (
-            span.text
-          ) : (
-            // Spans never reorder and are rebuilt on each update.
-            // oxlint-disable-next-line react/no-array-index-key
-            <span key={index} style={span.style}>
-              {span.text}
-            </span>
-          ),
-        )}
+        {lines}
       </div>
-      {props.resizable ? <OutputResizeHandle output={scrollRef} onResize={setHeight} /> : null}
+      <OutputResizeHandle output={scrollRef} onResize={setHeight} />
     </>
   );
 }
