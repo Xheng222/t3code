@@ -1,10 +1,11 @@
 import { T, Var, useGT } from "gt-react";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2TurnItem,
-  ScopedThreadRef,
+import {
+  isOrchestrationV2WorkActive,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2TurnItem,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import {
   fileReadExcerpt,
@@ -94,7 +95,7 @@ function SyntaxTokens({
 }
 
 const monoClassName =
-  "font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed whitespace-pre-wrap break-words select-text";
+  "min-w-0 font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed whitespace-pre-wrap wrap-anywhere select-text";
 
 function StructuredValue({
   value,
@@ -113,11 +114,7 @@ function StructuredValue({
   const fallback = syntax === "json" ? jsonWithWrapPoints(text) : text;
   const Tag = inline ? "span" : "pre";
   return (
-    <Tag
-      className={
-        inline ? undefined : cn("max-h-80 overflow-auto text-muted-foreground", monoClassName)
-      }
-    >
+    <Tag className={inline ? undefined : cn("text-muted-foreground", monoClassName)}>
       {syntax ? (
         <RenderErrorBoundary fallback={fallback}>
           <Suspense fallback={fallback}>
@@ -167,6 +164,7 @@ function useFetchedTurnItem(
             ? gt`Output is no longer available.`
             : detail.error,
       empty: fetches && item !== wireItem,
+      running: isOrchestrationV2WorkActive(item.status),
     },
   };
 }
@@ -178,6 +176,7 @@ interface ToolOutputState {
   readonly pending: boolean;
   readonly error: string | null;
   readonly empty: boolean;
+  readonly running?: boolean;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }
 
@@ -242,7 +241,7 @@ function ToolOutput(props: ToolOutputState) {
     </div>
   ) : props.empty && props.images.length === 0 ? (
     <div className="text-muted-foreground italic">
-      <T>No output.</T>
+      {props.running ? <T>Waiting for output…</T> : <T>No output.</T>}
     </div>
   ) : null;
 }
@@ -337,10 +336,20 @@ function ToolCallBody(
     readonly outputSlot?: ReactNode;
   },
 ) {
+  const gt = useGT();
   const call = toolCallLines({ command: props.command, args: props.args });
+  const hasCommand = props.command !== undefined || call.command !== null;
+  const hasOutput = Boolean(
+    hasCommand ||
+    props.outputSlot ||
+    props.output ||
+    props.images.length ||
+    props.pending ||
+    props.error ||
+    props.empty,
+  );
   return (
     <div className={cn("space-y-1.5", monoClassName)}>
-      <ToolOutputImages {...props} />
       {call.command ? <ShellCommandBlock command={call.command} /> : null}
       {call.args ? (
         <div className="text-foreground/85">
@@ -361,12 +370,27 @@ function ToolCallBody(
         </div>
       ) : null}
       {call.argsText ? <StructuredValue value={call.argsText} highlightJson /> : null}
-      {props.outputSlot ?? <ToolOutput {...props} />}
-      {props.exitCode !== undefined && props.exitCode !== 0 ? (
-        <div className="text-destructive">
-          <T>
-            exit <Var>{props.exitCode}</Var>
-          </T>
+      {hasOutput ? (
+        <div
+          role="group"
+          aria-label={hasCommand ? gt`Command output` : gt`Tool output`}
+          className="relative ms-6 min-w-0"
+        >
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -start-6 top-0 text-secondary-label"
+          >
+            └─
+          </span>
+          <ToolOutputImages {...props} />
+          {props.outputSlot ?? <ToolOutput {...props} empty={props.empty || hasCommand} />}
+          {props.exitCode !== undefined && props.exitCode !== 0 ? (
+            <div className="text-destructive">
+              <T>
+                exit <Var>{props.exitCode}</Var>
+              </T>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -495,9 +519,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       ) : null}
 
       {fileSearchFailure ? (
-        <pre className={cn("max-h-80 overflow-auto text-destructive", monoClassName)}>
-          {fileSearchFailure}
-        </pre>
+        <pre className={cn("text-destructive", monoClassName)}>{fileSearchFailure}</pre>
       ) : item.type === "file_search" && item.results?.length ? (
         <FileSearchResults
           pattern={item.pattern}

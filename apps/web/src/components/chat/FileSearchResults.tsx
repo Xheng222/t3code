@@ -68,7 +68,7 @@ function MatchedLine(props: { readonly text: string; readonly matchers: Readonly
   );
 }
 
-const resultsClassName = cn("max-h-96 overflow-y-auto", fileToolResultTextClassName);
+const resultsClassName = fileToolResultTextClassName;
 
 export function FileSearchResults(props: {
   readonly pattern: string | undefined;
