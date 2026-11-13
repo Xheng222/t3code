@@ -123,6 +123,7 @@ export function ReadOnlyThreadTimeline(props: {
             anchorMessageId={null}
             onAnchorReady={ignore}
             onAnchorSizeChanged={ignore}
+            presentationPaused={follow.presentationPaused}
             contentInsetEndAdjustment={0}
             emptyPlaceholderInset={0}
             liveFollowEnabled={follow.timelineLiveFollowEnabled}

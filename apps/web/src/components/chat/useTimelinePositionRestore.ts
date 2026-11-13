@@ -20,6 +20,7 @@ export function settleListScroll(
   target: (element: HTMLElement) => number | undefined,
   isCancelled: () => boolean,
   onAligned?: () => void,
+  animated = false,
 ): Promise<void> {
   return new Promise((resolve) => {
     let stableFrames = 0;
@@ -32,7 +33,7 @@ export function settleListScroll(
       if (!element || offset === undefined || frames > SETTLE_MAX_FRAMES) return resolve();
       if (Math.abs(element.scrollTop - offset) > 1) {
         stableFrames = 0;
-        void list.scrollToOffset({ offset, animated: false }).then(() => {
+        void list.scrollToOffset({ offset, animated }).then(() => {
           requestAnimationFrame(reconcile);
         });
         return;
