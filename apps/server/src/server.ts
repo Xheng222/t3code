@@ -271,6 +271,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import * as TurnPresentationDelay from "./orchestration-v2/TurnPresentationDelay.fork.ts";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
 const HTTP_ROUTER_CONFIG = {
@@ -696,6 +697,12 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
       Layer.provide(ProjectionStoreV2.layer),
       Layer.provide(layerPullRequestService),
       Layer.provide(RuntimeLayer.layerProjectService),
+    ),
+  ),
+  Layer.provide(
+    TurnPresentationDelay.layer.pipe(
+      Layer.provide(ProjectionStoreV2.layer),
+      Layer.provide(layerBackground),
     ),
   ),
 );
