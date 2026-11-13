@@ -219,11 +219,13 @@ function TimelineListFooter({
   composerInset,
   onGrow,
   status,
+  endGap,
   children,
 }: {
   readonly composerInset: number;
   readonly onGrow: (() => void) | undefined;
   readonly status: ReactNode;
+  readonly endGap?: ReactNode;
   readonly children?: ReactNode;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -248,6 +250,7 @@ function TimelineListFooter({
         <div aria-hidden style={{ height: composerInset }} />
         <div aria-hidden className="h-3 sm:h-4" />
       </div>
+      {endGap}
     </div>
   );
 }
@@ -381,6 +384,7 @@ interface MessagesTimelineProps {
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
+  presentationPaused?: boolean;
   contentInsetEndAdjustment: number;
   onIsAtEndChange: (isAtEnd: boolean) => void;
   /** Disable while reading history to prevent LegendList re-pinning near the bottom. */
@@ -504,6 +508,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   anchorMessageId,
   onAnchorReady,
   onAnchorSizeChanged,
+  presentationPaused = false,
   contentInsetEndAdjustment: composerInsetEnd,
   onIsAtEndChange,
   liveFollowEnabled,
@@ -558,6 +563,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     timelineEntries,
     latestRun,
     isWorking,
+    paused: presentationPaused,
     synced: !syncing,
     findExpanded,
     citationPositioning,
@@ -844,11 +850,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
     workGroupViewState,
     restoringThreadPosition,
     prefersReducedMotion,
+    anchorMessageId,
+    onAnchorReady,
     activeTurnStartedAt,
     isPreparingWorktree,
     isCompacting,
     awaitingUser,
     pendingApprovals,
+    listRef,
     navigateTimeline,
   });
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -1106,7 +1115,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     data: true,
     size: true,
   };
-
   const refreshMinimap = useStableCallback(() => {
     const state = listRef.current?.getState?.();
     if (restoringThreadPosition || state?.data !== rows) return;
@@ -1318,7 +1326,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const handleScroll = () => {
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
-    const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
+    const isAtEnd = rememberPosition(liveFollowEnabled && !presentationPaused);
     if (isAtEnd !== undefined && !citationPositioning) {
       onIsAtEndChange(isAtEnd);
     }
@@ -1884,9 +1892,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
   const timelineListFooter = (
     <TimelineListFooter
-      composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
+      composerInset={contentInsetEndAdjustment}
       onGrow={onFooterGrow}
       status={footerStatus}
+      endGap={fork.endGap}
     >
       {/* Zero-height probe inside the scroll container observes width changes without firing on streamed line wraps. */}
       <div
@@ -1989,8 +1998,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
               dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
               {...(alwaysRender ? { alwaysRender } : {})}
               onLoad={handleListLoad}
-              {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
-              contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
               maintainScrollAtEnd={maintainScrollAtEnd}
               onLayout={pinEndOnViewportResize}
               // A restore owns the scroll position until it lands. Anchoring would
@@ -2021,7 +2028,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
               )}
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
-              {...fork.listProps({ onItemSizeChanged: handleItemSizeChanged })}
+              {...fork.listProps({
+                onItemSizeChanged: handleItemSizeChanged,
+                maintainScrollAtEnd,
+              })}
             />
             {timelineScrollNode ? (
               <TimelineMinimap
