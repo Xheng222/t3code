@@ -502,6 +502,46 @@ describe("MessagesTimeline work rows", () => {
         await vi.waitFor(() => expect(viewport.scrollHeight).toBeGreaterThan(height + 500));
       }
     }
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={entries}
+        presentationPaused
+        latestRun={{
+          runId,
+          status: "completed",
+          startedAt: CREATED_AT,
+          completedAt: CREATED_AT,
+          turnEnded: true,
+        }}
+      />,
+    );
+    expect(screen.container.querySelector('[data-timeline-row-kind="work-waiting"]')).toBeNull();
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[...entries, message("Next prompt", {}, "next-prompt")]}
+        presentationPaused
+        anchorMessageId={MessageId.make("next-prompt")}
+        latestRun={{
+          runId,
+          status: "completed",
+          startedAt: CREATED_AT,
+          completedAt: CREATED_AT,
+          turnEnded: true,
+        }}
+      />,
+    );
+    expect(
+      screen.container.querySelector('[data-timeline-motion-row="entry-progress"]'),
+    ).toBeNull();
+    expect(screen.container.querySelectorAll('[data-timeline-row-kind="working"]')).toHaveLength(1);
+    expect(
+      screen.container
+        .querySelector('[data-timeline-row-kind="working"]')
+        ?.closest("[data-timeline-motion-row]")
+        ?.getAttribute("data-timeline-motion-row"),
+    ).toBe("turn-status:entry-next-prompt");
   });
 
   it("preserves reading position when a live turn grows after work is expanded", async () => {
