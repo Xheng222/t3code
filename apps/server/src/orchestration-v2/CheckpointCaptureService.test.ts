@@ -9,6 +9,7 @@ import {
   NodeId,
   ProjectId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -558,6 +559,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       const waitingRun = makeRun(cancelledThreadId, cancelledRunId, now, {
         providerThreadId: cancelledProviderThreadId,
         rootNodeId: cancelledRootNodeId,
+        activeAttemptId: RunAttemptId.make("run-attempt:checkpoint-capture-cancelled"),
         status: "waiting",
       });
       const baseline = makeCheckpoint(cancelledThreadId, cancelledScopeId, 0, now, {
@@ -605,6 +607,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       });
       const realEventSink = yield* EventSink.EventSinkV2;
       const commits = yield* Ref.make(0);
+      const statusAtCapture = yield* Ref.make<string | undefined>(undefined);
       const layerCapture = Layer.fresh(CheckpointCaptureService.layer).pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -612,7 +615,13 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             decoratedCheckpointServiceLayer({
               materializeBaselineCheckpoint: () =>
                 Effect.die("baseline materialization must be skipped when ordinal 0 is ready"),
-              capture: () => applyCancelled.pipe(Effect.as(captured), Effect.orDie),
+              capture: () =>
+                projectionStore.getThreadRecords(cancelledThreadId, ["runs"]).pipe(
+                  Effect.tap(({ runs }) => Ref.set(statusAtCapture, runs[0]?.status)),
+                  Effect.andThen(applyCancelled),
+                  Effect.as(captured),
+                  Effect.orDie,
+                ),
             }),
             observeEventSink(realEventSink, () => Ref.update(commits, (count) => count + 1)),
           ),
@@ -633,6 +642,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         });
       }).pipe(Effect.provide(layerCapture));
 
+      assert.equal(yield* Ref.get(statusAtCapture), "completed", "a held run ends before capture");
       assert.equal(yield* Ref.get(commits), 1);
       const projected = yield* projectionStore.getCheckpointCaptureContext(cancelledThreadId, {
         runId: cancelledRunId,

@@ -21,6 +21,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { makeCompleteHeldRun } from "./TurnPresentationDelay.fork.ts";
 
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
 const REPOSITORY_CAPTURE_CONCURRENCY = 6;
@@ -66,6 +67,7 @@ export const layer: Layer.Layer<
     const ids = yield* IdAllocator.IdAllocatorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const completeHeldRun = yield* makeCompleteHeldRun;
 
     const execute = Effect.fn("orchestrationV2.checkpointCapture.execute")(function* (input: {
       readonly threadId: ThreadId;
@@ -108,6 +110,8 @@ export const layer: Layer.Layer<
           cause: "The persisted checkpoint capture target is incomplete or was discarded.",
         });
       }
+
+      yield* completeHeldRun(run, rootNode);
 
       const capturedAt = yield* DateTime.now;
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
