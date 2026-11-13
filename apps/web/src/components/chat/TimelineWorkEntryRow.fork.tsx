@@ -1,7 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
-import { WorkLogDetails, WorkLogIcon, WorkLogRow } from "./WorkLog";
-import { TimelineDisclosure, TimelineDisclosureIndicator } from "./timelineMotion.fork";
+import { WorkLogDetails, WorkLogDisclosureIndicator, WorkLogIcon, WorkLogRow } from "./WorkLog";
+import { TimelineDisclosure } from "./timelineMotion.fork";
 import {
   getQuestionAnswerHistory,
   getQuestionTextPreview,
@@ -504,9 +504,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     ? "font-medium text-warning-foreground"
     : showDestructiveRowStyle
       ? "font-medium text-destructive-foreground"
-      : workLogEntryIsToolLike(workEntry)
-        ? "text-secondary-label"
-        : "text-foreground/80";
+      : "text-inherit";
   const threadLabel = threadReadLabel(previewText, workEntry, threadTarget, m);
   const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
     .filter(Boolean)
@@ -637,6 +635,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           </p>
         </div>
       }
+      indicator={canExpandProjectedItem ? <WorkLogDisclosureIndicator expanded={expanded} /> : null}
       beside={
         threadNames.unnamed.length === 0
           ? undefined
@@ -697,20 +696,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           !showDestructiveRowStyle &&
           !toolIconAcceptsTint(entryToolIcon) ? (
             <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
-          ) : null}
-          {canExpandProjectedItem ? (
-            <span
-              className={cn(
-                "flex size-4 shrink-0 items-center justify-center",
-                wrapLabel && "mt-1",
-              )}
-              aria-hidden
-            >
-              <TimelineDisclosureIndicator
-                expanded={expanded}
-                className="size-3 text-icon-muted opacity-70"
-              />
-            </span>
           ) : null}
         </>
       }
