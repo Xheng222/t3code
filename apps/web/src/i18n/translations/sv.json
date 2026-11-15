@@ -1,4 +1,29 @@
 {
+  "d504906b976d9516": "Spara ögonblicksbilder av omgångar",
+  "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
+  "0807ac7243e79eb9": "Ta bort ögonblicksbilder av omgångar",
+  "7bf165ef8112bbac": "git checkpoints hidden refs remove clear disk storage cleanup",
+  "d302297015f2e206": ["Vissa ögonblicksbilder av omgångar på ", ["label"], " togs inte bort"],
+  "eca877cf37d00fc4": ["Kunde inte ta bort ögonblicksbilder av omgångar på ", ["label"]],
+  "a05ced4692a01b09": "Ögonblicksbilder av omgångar borttagna",
+  "1c8a67d19e638811": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tog bort ", ["count"], " ögonblicksbild."],
+        "other": ["Tog bort ", ["count"], " ögonblicksbilder."]
+      }
+    ]
+  ],
+  "17f43bb953e180bd": "Ögonblicksbilder av omgångar",
+  "77508160fb980fcc": "Sparar en dold Git-ögonblicksbild i projektets repo efter varje omgång. Ögonblicksbilderna ger listor över ändrade filer, diffar för omgångar och återställning av filer. När inställningen är av saknar nya omgångar allt detta.",
+  "77514b61442726fc": "Återställ sparande av ögonblicksbilder av omgångar till standard",
+  "564fa87f7bc92c69": "Tar bort de ögonblicksbilder som har sparats hittills från alla projekts repon.",
+  "b90bdbf5c6672fec": "Ta bort…",
+  "f655fc8867efc4bc": "Ta bort ögonblicksbilder av omgångar?",
+  "5b1c72bd4e5bacd0": "Tidigare omgångar förlorar sin lista över ändrade filer, sin diff och återställning av filer. Återställning av konversationen fungerar fortfarande. Det går inte att ångra.",
+  "8143faae707b3fc3": "Ta bort ögonblicksbilder",
   "c1ac25994f5e7d57": [
     [
       "verb",

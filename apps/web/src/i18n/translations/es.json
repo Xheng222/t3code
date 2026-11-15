@@ -1,4 +1,29 @@
 {
+  "d504906b976d9516": "Registrar instantáneas de turnos",
+  "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
+  "0807ac7243e79eb9": "Eliminar instantáneas de turnos",
+  "7bf165ef8112bbac": "git checkpoints hidden refs remove clear disk storage cleanup",
+  "d302297015f2e206": ["Algunas instantáneas de turnos en ", ["label"], " no se eliminaron"],
+  "eca877cf37d00fc4": ["No se pudieron eliminar las instantáneas de turnos en ", ["label"]],
+  "a05ced4692a01b09": "Instantáneas de turnos eliminadas",
+  "1c8a67d19e638811": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se eliminó ", ["count"], " instantánea."],
+        "other": ["Se eliminaron ", ["count"], " instantáneas."]
+      }
+    ]
+  ],
+  "17f43bb953e180bd": "Instantáneas de turnos",
+  "77508160fb980fcc": "Guarda una instantánea oculta de Git en el repositorio del proyecto después de cada turno. Las instantáneas permiten las listas de archivos modificados, los diffs de turno y la reversión de archivos. Si se desactiva, los turnos nuevos no tendrán nada de esto.",
+  "77514b61442726fc": "Restablecer el registro de instantáneas de turnos al valor predeterminado",
+  "564fa87f7bc92c69": "Elimina las instantáneas guardadas hasta ahora del repositorio de cada proyecto.",
+  "b90bdbf5c6672fec": "Eliminar…",
+  "f655fc8867efc4bc": "¿Eliminar las instantáneas de turnos?",
+  "5b1c72bd4e5bacd0": "Los turnos anteriores pierden su lista de archivos modificados, su diff de turno y la reversión de archivos. Revertir la conversación sigue funcionando. Esta acción no se puede deshacer.",
+  "8143faae707b3fc3": "Eliminar instantáneas",
   "c1ac25994f5e7d57": [
     [
       "verb",
