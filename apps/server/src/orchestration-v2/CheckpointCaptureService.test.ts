@@ -80,6 +80,7 @@ const layerProjectionStoreTest = (() => {
     databaseLayer,
     runtimeLayer,
     IdAllocator.layer,
+    ServerSettings.layerTest(),
     ThreadCommandExecutor.layer,
     ThreadManagement.layer.pipe(
       Layer.provide(

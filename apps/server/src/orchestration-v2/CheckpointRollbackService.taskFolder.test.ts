@@ -173,6 +173,7 @@ const layerFor = (state: State) => {
           layerEventSink,
           IdAllocator.layer,
           ThreadCommandExecutor.layer,
+          ServerSettings.layerTest(),
         ),
       ),
     ),

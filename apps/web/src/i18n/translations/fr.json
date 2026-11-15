@@ -1,4 +1,29 @@
 {
+  "d504906b976d9516": "Enregistrer les instantanés de tour",
+  "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
+  "0807ac7243e79eb9": "Supprimer les instantanés de tour",
+  "7bf165ef8112bbac": "git checkpoints hidden refs remove clear disk storage cleanup",
+  "d302297015f2e206": ["Certains instantanés de tour sur ", ["label"], " n’ont pas été supprimés"],
+  "eca877cf37d00fc4": ["Impossible de supprimer les instantanés de tour sur ", ["label"]],
+  "a05ced4692a01b09": "Instantanés de tour supprimés",
+  "1c8a67d19e638811": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " instantané supprimé."],
+        "other": [["count"], " instantanés supprimés."]
+      }
+    ]
+  ],
+  "17f43bb953e180bd": "Instantanés de tour",
+  "77508160fb980fcc": "Enregistre un instantané Git masqué dans le dépôt du projet après chaque tour. Les instantanés alimentent les listes de fichiers modifiés, les diffs de tour et l’annulation des fichiers. Si l’option est désactivée, les nouveaux tours n’ont rien de tout cela.",
+  "77514b61442726fc": "Réinitialiser l’enregistrement des instantanés de tour à la valeur par défaut",
+  "564fa87f7bc92c69": "Supprime les instantanés enregistrés jusqu’ici du dépôt de chaque projet.",
+  "b90bdbf5c6672fec": "Supprimer…",
+  "f655fc8867efc4bc": "Supprimer les instantanés de tour ?",
+  "5b1c72bd4e5bacd0": "Les tours précédents perdent leur liste de fichiers modifiés, leur diff de tour et l’annulation des fichiers. L’annulation de la conversation fonctionne toujours. Cette action est irréversible.",
+  "8143faae707b3fc3": "Supprimer les instantanés",
   "c1ac25994f5e7d57": [
     [
       "verb",
