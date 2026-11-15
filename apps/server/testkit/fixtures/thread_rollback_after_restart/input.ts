@@ -11,7 +11,7 @@ export function threadRollbackAfterRestartInput(): OrchestratorFixtureInput {
     steps: [
       { type: "message", text: THREAD_ROLLBACK_FIRST_PROMPT },
       { type: "message", text: THREAD_ROLLBACK_SECOND_PROMPT },
-      { type: "advance_clock", duration: "31 minutes" },
+      { type: "advance_clock", duration: "61 minutes" },
       {
         type: "rollback",
         checkpointScopeSuffix: "root",
