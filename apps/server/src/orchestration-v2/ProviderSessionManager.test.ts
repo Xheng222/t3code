@@ -452,6 +452,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
+    readonly loginChanged?: Effect.Effect<void>;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
     readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
@@ -495,7 +496,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   return ProviderAdapter.ProviderAdapter.of({
     instanceId: ProviderInstanceId.make("codex"),
     driver: CODEX_DRIVER,
-    viewedIdlePolicy: codexViewedIdlePolicy,
+    viewedIdlePolicy: () => codexViewedIdlePolicy(options.loginChanged),
     requiresInstallationWhileRunning: true,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
@@ -700,6 +701,7 @@ function layerTest(input: {
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
+  readonly loginChanged?: Effect.Effect<void>;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
   readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
@@ -769,6 +771,7 @@ function layerTest(input: {
       ...(input.runtimeIdleTimeoutMs === undefined
         ? {}
         : { runtimeIdleTimeoutMs: input.runtimeIdleTimeoutMs }),
+      ...(input.loginChanged === undefined ? {} : { loginChanged: input.loginChanged }),
       ...(input.hangSessionScopeClose === undefined
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
@@ -1721,25 +1724,45 @@ it.effect.each([
 );
 
 it.effect.each([
-  { resume: "native resume", supportsNativeResume: true, minutes: 2 },
-  { resume: "native resume and a viewer", supportsNativeResume: true, viewed: true, minutes: 8 },
-  { resume: "no native resume", supportsNativeResume: false, minutes: 30 },
+  { resume: "native resume", supportsNativeResume: true, minutes: 60 },
+  { resume: "native resume and a viewer", supportsNativeResume: true, viewed: true, minutes: 60 },
+  {
+    resume: "native resume and a changed login",
+    supportsNativeResume: true,
+    loginChanged: Effect.void,
+    minutes: 2,
+  },
+  { resume: "no native resume", supportsNativeResume: false, minutes: 60 },
   {
     resume: "turn resume but no restart resume",
     supportsNativeResume: true,
     canResumeAfterRestart: false,
-    minutes: 30,
+    minutes: 60,
   },
   {
-    resume: "restart resume and its own idle timeout",
+    resume: "restart resume and a shorter idle timeout of its own",
     supportsNativeResume: true,
     canResumeAfterRestart: true,
     runtimeIdleTimeoutMs: 30 * 60_000,
-    minutes: 30,
+    minutes: 60,
+  },
+  {
+    resume: "restart resume and a longer idle timeout of its own",
+    supportsNativeResume: true,
+    canResumeAfterRestart: true,
+    runtimeIdleTimeoutMs: 90 * 60_000,
+    minutes: 90,
   },
 ])(
   "ProviderSessionManagerV2 releases an idle session with $resume after $minutes minutes",
-  ({ supportsNativeResume, canResumeAfterRestart, runtimeIdleTimeoutMs, viewed, minutes }) =>
+  ({
+    supportsNativeResume,
+    canResumeAfterRestart,
+    runtimeIdleTimeoutMs,
+    loginChanged,
+    viewed,
+    minutes,
+  }) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const capabilities = {
@@ -1780,7 +1803,7 @@ it.effect.each([
         yield* TestClock.adjust(minutes * 60_000 - 1_000);
         assert.isTrue(yield* manager.isLive(providerSessionId));
         if (viewed) {
-          assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["before-clear"]);
+          assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
         }
         yield* TestClock.adjust("1 second");
         assert.isFalse(yield* manager.isLive(providerSessionId));
@@ -1791,6 +1814,7 @@ it.effect.each([
             capabilities,
             ...(canResumeAfterRestart === undefined ? {} : { canResumeAfterRestart }),
             ...(runtimeIdleTimeoutMs === undefined ? {} : { runtimeIdleTimeoutMs }),
+            ...(loginChanged === undefined ? {} : { loginChanged }),
           }),
         ),
       );
@@ -1835,7 +1859,7 @@ it.effect.each(["completed", "stalled"] as const)(
         }).pipe(Effect.scoped, Effect.forkChild);
 
         yield* Deferred.await(started);
-        yield* TestClock.adjust("2 minutes");
+        yield* TestClock.adjust("60 minutes");
         assert.isTrue(yield* manager.isLive(providerSessionId));
         if (outcome === "completed") {
           yield* Deferred.succeed(finish, undefined);
@@ -2546,7 +2570,7 @@ it.effect.each([
         assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["native-thread"]);
 
         yield* manager.detach({ providerSessionId, threadId: secondThreadId });
-        yield* TestClock.adjust("2 minutes");
+        yield* TestClock.adjust("60 minutes");
         assert.equal((yield* Ref.get(state)).closeCount, 1);
       });
 

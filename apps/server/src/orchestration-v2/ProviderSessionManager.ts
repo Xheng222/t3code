@@ -98,9 +98,10 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 
-const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
-// A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
-const NO_RESUME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const DEFAULT_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+const NO_RESUME_IDLE_TIMEOUT_MS = DEFAULT_IDLE_TIMEOUT_MS;
+/** The hour must not hold a runtime on an outdated login, or delay noticing that background work ended. */
+const IDLE_RECHECK_MS = 2 * 60 * 1000;
 const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
 const RELEASE_SCOPE_CLOSE_TIMEOUT_MS = 30 * 1000;
 /** Past adapters' own 10 s stop fallbacks, so they settle first when the provider answers at all. */
@@ -736,7 +737,12 @@ export const layerWithOptions = (
         providerThreadId?: ProviderThreadId,
         requestIdleRelease?: Deferred.Deferred<void>,
       ) {
-        const override = options.idleTimeoutMs ?? runtime.idleTimeoutMs;
+        // An adapter's own timeout only lengthens the hour, as it does upstream's default.
+        const override =
+          options.idleTimeoutMs ??
+          (runtime.idleTimeoutMs === undefined
+            ? undefined
+            : Math.max(runtime.idleTimeoutMs, DEFAULT_IDLE_TIMEOUT_MS));
         const canResume =
           runtime.canResumeAfterRestart ??
           runtime.providerSession.capabilities.turns.supportsNativeResume === true;
@@ -746,8 +752,17 @@ export const layerWithOptions = (
         );
         const startedAt =
           override === undefined && canResume ? yield* Clock.currentTimeMillis : undefined;
+        let rechecking = false;
         const wait = Effect.gen(function* () {
-          yield* Effect.sleep(Duration.millis(timeout));
+          const recheck = Math.min(timeout, IDLE_RECHECK_MS);
+          yield* Effect.sleep(Duration.millis(recheck));
+          if (!rechecking) {
+            const idle = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
+            const rest = Effect.sleep(Duration.millis(timeout - recheck));
+            yield* startedAt !== undefined && idle?.viewedIdlePolicy
+              ? Effect.raceFirst(rest, idle.viewedIdlePolicy.invalidated)
+              : rest;
+          }
           while (true) {
             const entry = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
             if (entry?.runtime !== runtime) return false;
@@ -776,6 +791,7 @@ export const layerWithOptions = (
           if (!ready) return;
           // Keep listening across timer retries, but consume the update only once while pinned.
           if (ready === "update") update = undefined;
+          rechecking = true;
         } while ((yield* check) === "retry");
       });
       const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
