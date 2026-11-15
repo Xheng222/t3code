@@ -1,4 +1,29 @@
 {
+  "d504906b976d9516": "Record turn snapshots",
+  "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
+  "0807ac7243e79eb9": "Delete turn snapshots",
+  "7bf165ef8112bbac": "git checkpoints hidden refs remove clear disk storage cleanup",
+  "d302297015f2e206": ["Some turn snapshots on ", ["label"], " weren't deleted"],
+  "eca877cf37d00fc4": ["Could not delete turn snapshots on ", ["label"]],
+  "a05ced4692a01b09": "Turn snapshots deleted",
+  "1c8a67d19e638811": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Removed ", ["count"], " snapshot."],
+        "other": ["Removed ", ["count"], " snapshots."]
+      }
+    ]
+  ],
+  "17f43bb953e180bd": "Turn snapshots",
+  "77508160fb980fcc": "Save a hidden Git snapshot in the project's repository after each turn. Snapshots power changed-file lists, turn diffs and reverting files. When off, new turns have none of these.",
+  "77514b61442726fc": "Reset record turn snapshots to default",
+  "564fa87f7bc92c69": "Remove the snapshots saved so far from every project's repository.",
+  "b90bdbf5c6672fec": "Delete…",
+  "f655fc8867efc4bc": "Delete turn snapshots?",
+  "5b1c72bd4e5bacd0": "Earlier turns lose their changed-file list, turn diff and file revert. Reverting the conversation still works. This can't be undone.",
+  "8143faae707b3fc3": "Delete snapshots",
   "c1ac25994f5e7d57": [
     [
       "verb",

@@ -52,6 +52,7 @@ import {
 } from "./useScopedSettings";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
+import { TurnSnapshotsSection } from "./TurnSnapshotsSection.fork";
 
 export function WorktreesDirectoryRow() {
   const setting = useSearchableSetting();
@@ -982,6 +983,7 @@ export function StorageCleanupSections() {
         </AnimatedHeight>
       </SettingsSection>
       <CleanupSection />
+      <TurnSnapshotsSection />
       {databaseStorageNotice}
     </>
   );
