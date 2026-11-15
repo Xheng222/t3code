@@ -1,4 +1,26 @@
 {
+  "d504906b976d9516": "Registrar snapshots dos turnos",
+  "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
+  "0807ac7243e79eb9": "Excluir snapshots dos turnos",
+  "7bf165ef8112bbac": "git checkpoints hidden refs remove clear disk storage cleanup",
+  "d302297015f2e206": ["Alguns snapshots dos turnos em ", ["label"], " não foram excluídos"],
+  "eca877cf37d00fc4": ["Não foi possível excluir os snapshots dos turnos em ", ["label"]],
+  "a05ced4692a01b09": "Snapshots dos turnos excluídos",
+  "1c8a67d19e638811": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " snapshot removido."], "other": [["count"], " snapshots removidos."] }
+    ]
+  ],
+  "17f43bb953e180bd": "Snapshots dos turnos",
+  "77508160fb980fcc": "Salva um snapshot oculto do Git no repositório do projeto após cada turno. Os snapshots possibilitam as listas de arquivos alterados, os diffs do turno e a reversão de arquivos. Quando desativado, os novos turnos não têm nada disso.",
+  "77514b61442726fc": "Redefinir o registro de snapshots dos turnos para o padrão",
+  "564fa87f7bc92c69": "Remove os snapshots salvos até agora do repositório de cada projeto.",
+  "b90bdbf5c6672fec": "Excluir…",
+  "f655fc8867efc4bc": "Excluir os snapshots dos turnos?",
+  "5b1c72bd4e5bacd0": "Os turnos anteriores perdem a lista de arquivos alterados, o diff do turno e a reversão de arquivos. Reverter a conversa continua funcionando. Esta ação não pode ser desfeita.",
+  "8143faae707b3fc3": "Excluir snapshots",
   "c1ac25994f5e7d57": [
     [
       "verb",
