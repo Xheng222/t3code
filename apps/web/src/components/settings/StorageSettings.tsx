@@ -50,6 +50,7 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
+import { TurnSnapshotsSection } from "./TurnSnapshotsSection.fork";
 
 export function WorktreesDirectoryRow() {
   const setting = useSearchableSetting();
@@ -967,6 +968,7 @@ export function StorageCleanupSections() {
         </AnimatedHeight>
       </SettingsSection>
       <CleanupSection />
+      <TurnSnapshotsSection />
       {databaseStorageNotice}
     </>
   );
