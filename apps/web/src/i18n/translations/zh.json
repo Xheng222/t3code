@@ -1,4 +1,20 @@
 {
+  "d504906b976d9516": "记录轮次快照",
+  "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
+  "0807ac7243e79eb9": "删除轮次快照",
+  "7bf165ef8112bbac": "git checkpoints hidden refs remove clear disk storage cleanup",
+  "d302297015f2e206": [["label"], " 上的部分轮次快照未删除"],
+  "eca877cf37d00fc4": ["无法删除 ", ["label"], " 上的轮次快照"],
+  "a05ced4692a01b09": "已删除轮次快照",
+  "1c8a67d19e638811": [["count", "plural", { "other": ["已移除 ", ["count"], " 个快照。"] }]],
+  "17f43bb953e180bd": "轮次快照",
+  "77508160fb980fcc": "每轮结束后在项目仓库中保存一个隐藏的 Git 快照。快照用于显示已更改文件列表、本轮差异和还原文件。关闭后，新的轮次将没有这些功能。",
+  "77514b61442726fc": "重置记录轮次快照为默认值",
+  "564fa87f7bc92c69": "从所有项目的仓库中移除目前已保存的快照。",
+  "b90bdbf5c6672fec": "删除…",
+  "f655fc8867efc4bc": "删除轮次快照？",
+  "5b1c72bd4e5bacd0": "之前的轮次将失去已更改文件列表、本轮差异和文件还原。回退对话仍然可用。此操作无法撤销。",
+  "8143faae707b3fc3": "删除快照",
   "c1ac25994f5e7d57": [
     [
       "verb",

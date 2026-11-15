@@ -1,4 +1,26 @@
 {
+  "d504906b976d9516": "Runden-Snapshots aufzeichnen",
+  "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
+  "0807ac7243e79eb9": "Runden-Snapshots löschen",
+  "7bf165ef8112bbac": "git checkpoints hidden refs remove clear disk storage cleanup",
+  "d302297015f2e206": ["Einige Runden-Snapshots auf ", ["label"], " wurden nicht gelöscht"],
+  "eca877cf37d00fc4": ["Runden-Snapshots auf ", ["label"], " konnten nicht gelöscht werden"],
+  "a05ced4692a01b09": "Runden-Snapshots gelöscht",
+  "1c8a67d19e638811": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " Snapshot entfernt."], "other": [["count"], " Snapshots entfernt."] }
+    ]
+  ],
+  "17f43bb953e180bd": "Runden-Snapshots",
+  "77508160fb980fcc": "Speichert nach jeder Runde einen versteckten Git-Snapshot im Repository des Projekts. Snapshots ermöglichen Listen geänderter Dateien, Runden-Diffs und das Zurücksetzen von Dateien. Wenn deaktiviert, haben neue Runden nichts davon.",
+  "77514b61442726fc": "Aufzeichnung von Runden-Snapshots auf Standard zurücksetzen",
+  "564fa87f7bc92c69": "Entfernt die bisher gespeicherten Snapshots aus den Repositorys aller Projekte.",
+  "b90bdbf5c6672fec": "Löschen…",
+  "f655fc8867efc4bc": "Runden-Snapshots löschen?",
+  "5b1c72bd4e5bacd0": "Frühere Runden verlieren ihre Liste geänderter Dateien, ihren Runden-Diff und das Zurücksetzen von Dateien. Das Zurücksetzen der Unterhaltung funktioniert weiterhin. Dies kann nicht rückgängig gemacht werden.",
+  "8143faae707b3fc3": "Snapshots löschen",
   "c1ac25994f5e7d57": [
     [
       "verb",
