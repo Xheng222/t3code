@@ -1,4 +1,7 @@
 {
+  "f0833de476dcf582": [["first"], " och ", ["second"]],
+  "8285ecdcb2f98738": [["items"], " och ", ["last"]],
+  "225902bd2ca829f3": [["first"], ", ", ["second"]],
   "d504906b976d9516": "Spara ögonblicksbilder av omgångar",
   "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
   "0807ac7243e79eb9": "Ta bort ögonblicksbilder av omgångar",
