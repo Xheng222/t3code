@@ -1,4 +1,7 @@
 {
+  "f0833de476dcf582": [["first"], "、", ["second"]],
+  "8285ecdcb2f98738": [["items"], "、", ["last"]],
+  "225902bd2ca829f3": [["first"], "、", ["second"]],
   "d504906b976d9516": "ターンのスナップショットを記録",
   "e7d51061166a4cd3": "git checkpoints hidden refs changed files turn diffs revert files disk storage",
   "0807ac7243e79eb9": "ターンのスナップショットを削除",
