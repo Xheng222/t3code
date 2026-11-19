@@ -771,6 +771,31 @@ function joinClauses(items: ReadonlyArray<string>, resolve: M): string {
   return resolve(msg`${{ items: items.slice(0, -1).join(", ") }}, and ${{ last: items.at(-1)! }}`);
 }
 
+function joinSummaryClauses(items: ReadonlyArray<string>, resolve: M): string {
+  if (items.length < 2) return items[0] ?? "";
+  if (items.length === 2) {
+    return resolve(
+      msg({
+        context: "clauses of an activity summary",
+      })`${{ first: items[0]! }} and ${{ second: items[1]! }}`,
+    );
+  }
+  const head = items.slice(1, -1).reduce(
+    (joined, item) =>
+      resolve(
+        msg({
+          context: "clauses of an activity summary",
+        })`${{ first: joined }}, ${{ second: item }}`,
+      ),
+    items[0]!,
+  );
+  return resolve(
+    msg({
+      context: "clauses of an activity summary",
+    })`${{ items: head }}, and ${{ last: items.at(-1)! }}`,
+  );
+}
+
 function t3ToolSummaryCall(entry: WorkLogPresentationEntry): T3ToolSummaryCall {
   return {
     input: workEntryToolInput(entry),
@@ -944,7 +969,7 @@ export function summarizeToolGroup(
   const sentenceLabels = labels.map((label, index) =>
     index === 0 ? label : label.charAt(0).toLowerCase() + label.slice(1),
   );
-  const summary = joinClauses(sentenceLabels, resolve);
+  const summary = joinSummaryClauses(sentenceLabels, resolve);
   return { summary, hasFailure: summaries.some((group) => group.failedCount > 0) };
 }
 
