@@ -27,6 +27,7 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: true },
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },
+  { id: "cost", label: msg("API estimate"), defaultVisible: true },
   { id: "context", label: msg("Context window"), defaultVisible: false },
 ] as const;
 
