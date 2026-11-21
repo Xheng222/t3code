@@ -81,20 +81,34 @@ function fnv1a(buffer: Buffer): number {
   return hash >>> 0;
 }
 
+export interface TranscriptFileListing {
+  readonly files: readonly TranscriptFile[];
+  readonly walked: readonly string[];
+  readonly failedPaths: number;
+}
+
 /**
  * Skips Grok logs without usage; preserves readdir order for first-seen deduplication.
  * A source's roots are walked together so a link from one root into another is read once.
  */
-export async function listTranscriptFiles(
+export function listTranscriptFiles(
   roots: readonly string[],
   sinceMs: number,
   options?: { readonly fileName?: string },
-): Promise<{
-  readonly files: readonly TranscriptFile[];
-  readonly walked: readonly string[];
-  readonly failedPaths: number;
-}> {
+): Promise<TranscriptFileListing> {
   const fileName = options?.fileName;
+  return listMatchingTranscriptFiles(roots, sinceMs, (name) =>
+    fileName !== undefined
+      ? name === fileName
+      : name.endsWith(".jsonl") || name.endsWith(".jsonl.zst"),
+  );
+}
+
+export async function listMatchingTranscriptFiles(
+  roots: readonly string[],
+  sinceMs: number,
+  matches: (name: string, filePath: string) => boolean,
+): Promise<TranscriptFileListing> {
   let failedPaths = 0;
   let reading = 0;
   const waiting: Array<() => void> = [];
@@ -127,13 +141,7 @@ export async function listTranscriptFiles(
       entries.map(async (entry) => {
         const child = NodePath.join(dir, entry.name);
         if (entry.isDirectory()) return walk(child, NodePath.join(realDir, entry.name));
-        if (
-          fileName !== undefined
-            ? entry.name === fileName
-            : entry.name.endsWith(".jsonl") || entry.name.endsWith(".jsonl.zst")
-        ) {
-          return { files: [child], links: [] };
-        }
+        if (matches(entry.name, child)) return { files: [child], links: [] };
         if (entry.isSymbolicLink()) {
           try {
             if ((await statFile(child)).isDirectory()) return { files: [], links: [child] };

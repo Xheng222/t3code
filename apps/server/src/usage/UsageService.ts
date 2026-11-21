@@ -10,8 +10,11 @@ import {
   resolveProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts/settings";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  type ThreadUsageCost,
   type UsageAccessRequest,
+  UsageDay,
   type UsageProviderKind,
   type UsageSource,
   type UsagePricing,
@@ -43,6 +46,7 @@ import { ATOMIC_WRITE_TEMP_PREFIX, writeFileStringAtomically } from "@t3tools/sh
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
@@ -73,11 +77,14 @@ import { piLaunchSessionDir } from "@t3tools/provider-pi/server/usage";
 import {
   DESKTOP_HOST_SCOPE_ENV,
   hashCacheDiscriminator,
+  listMatchingTranscriptFiles,
   listTranscriptFiles,
   readDirectoryVolumeId,
   readPhysicalSourceId,
   readTranscriptRecords,
+  type TranscriptFileListing,
 } from "./usageTranscriptReader.ts";
+import { collectThreadSessions } from "./threadUsageSessions.fork.ts";
 import {
   decodeScanCache,
   dedupeWithinFile,
@@ -340,6 +347,9 @@ export class UsageService extends Context.Service<
   UsageService,
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
+    readonly readThreadCost: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ThreadUsageCost, UsageReadError, ThreadManagement.ThreadManagementService>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
   }
 >()("t3/usage/UsageService") {}
@@ -811,6 +821,7 @@ export const make = Effect.gen(function* () {
     settings: ServerSettingsValue,
     retentionCutoffMs: number,
     awaitRefresh: boolean,
+    includesProvider?: (provider: UsageProviderKind) => boolean,
   ) {
     const dirs: Array<TranscriptSource> = [];
     const pending: Array<ScannedDir> = [];
@@ -829,18 +840,20 @@ export const make = Effect.gen(function* () {
           );
         }),
       );
-    const sources = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
-      Effect.gen(function* () {
-        const directories = yield* Effect.forEach(
-          yield* usageInstances(driver, settings),
-          (instance) => reader.directories(instance, { awaitRefresh }),
-        );
-        return {
-          provider: reader.provider,
-          format: reader.format,
-          directories: directories.flat(),
-        };
-      }),
+    const sources = yield* Effect.forEach(
+      transcriptReaders.filter(({ reader }) => includesProvider?.(reader.provider) !== false),
+      ({ driver, reader }) =>
+        Effect.gen(function* () {
+          const directories = yield* Effect.forEach(
+            yield* usageInstances(driver, settings),
+            (instance) => reader.directories(instance, { awaitRefresh }),
+          );
+          return {
+            provider: reader.provider,
+            format: reader.format,
+            directories: directories.flat(),
+          };
+        }),
     );
     // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
     const grokDirectories = yield* Effect.forEach(
@@ -866,7 +879,9 @@ export const make = Effect.gen(function* () {
           };
         }),
     );
-    sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    if (includesProvider?.("grok") !== false) {
+      sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    }
     for (const { provider, format, directories } of sources) {
       for (const { dir: directory, transcriptDirs, fileName, refreshing } of directories) {
         if (refreshing) {
@@ -1581,6 +1596,7 @@ export const make = Effect.gen(function* () {
     source: TranscriptSource,
     windowStartMs: number,
     fromMemory: boolean,
+    listMatching?: (roots: readonly string[]) => Effect.Effect<TranscriptFileListing>,
   ) {
     const { provider, format, dir, volumeId, transcriptDirs, physicalSourceId, fileName } = source;
     const identity = {
@@ -1600,7 +1616,7 @@ export const make = Effect.gen(function* () {
     );
     const presentRoots = rootPresence.filter((entry) => entry.exists);
     if (presentRoots.length === 0) {
-      if (!fromMemory) {
+      if (!fromMemory && !listMatching) {
         cover(source, windowStartMs);
         recordFullScan(source, windowStartMs, yield* Clock.currentTimeMillis);
       }
@@ -1608,12 +1624,16 @@ export const make = Effect.gen(function* () {
     }
     // scanSummary aggregates the saved files, as it does for a deleted directory.
     if (fromMemory) return { ...identity, files: [] } satisfies ScannedDir;
-    const { files, walked, failedPaths } = yield* Effect.promise(() =>
-      listTranscriptFiles(
-        presentRoots.map(({ root }) => root),
-        windowStartMs,
-        fileName === undefined ? undefined : { fileName },
-      ),
+    const roots = presentRoots.map(({ root }) => root);
+    const { files, walked, failedPaths } = yield* (
+      listMatching?.(roots) ??
+      Effect.promise(() =>
+        listTranscriptFiles(
+          roots,
+          windowStartMs,
+          fileName === undefined ? undefined : { fileName },
+        ),
+      )
     );
     const coldReadOwner = { token: {}, paths: [] as string[] };
     const releaseColdReads = () => {
@@ -1688,7 +1708,7 @@ export const make = Effect.gen(function* () {
     const unread = failedPaths + read.filter((file) => file.failed).length;
     // The first root holds active transcripts; without it, other roots alone are not complete.
     const primaryMissing = rootPresence[0]?.exists === false;
-    if (unread === 0 && !primaryMissing) {
+    if (unread === 0 && !primaryMissing && !listMatching) {
       cover(source, windowStartMs);
       recordFullScan(source, windowStartMs, yield* Clock.currentTimeMillis);
     }
@@ -1866,6 +1886,10 @@ export const make = Effect.gen(function* () {
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
+    collectScoped?: (
+      windowStartMs: number,
+      retentionCutoffMs: number,
+    ) => Effect.Effect<readonly ScannedDir[]>,
   ) {
     if (input.sinceDay > input.untilDay) {
       return yield* new UsageReadError({
@@ -2043,7 +2067,17 @@ export const make = Effect.gen(function* () {
       };
     });
     const [{ scannedDirs, effectiveScannedAtMs, fromMemory, skipsPricing }] = yield* Effect.all(
-      [collect, provisional ? Effect.void : ensureRates(false)],
+      [
+        collectScoped?.(windowStartMs, retentionCutoffMs).pipe(
+          Effect.map((scannedDirs) => ({
+            scannedDirs,
+            effectiveScannedAtMs: startedAtMs,
+            fromMemory: false,
+            skipsPricing: false,
+          })),
+        ) ?? collect,
+        provisional ? Effect.void : ensureRates(false),
+      ],
       { concurrency: 2 },
     );
 
@@ -2080,7 +2114,7 @@ export const make = Effect.gen(function* () {
     const filesByDir: DirFileEntry[][] = scannedDirs.map(
       ({ provider, dir, transcriptDirs, files }) => {
         const retainedFiles: ScannedFile[] = [...(files ?? [])];
-        if (transcriptFormats.has(provider)) {
+        if (!collectScoped && transcriptFormats.has(provider)) {
           const livePaths = new Set(retainedFiles.map((file) => file.path));
           const isRetained = withinDirs(transcriptDirs ?? [dir]);
           for (const [filePath, entry] of fileCache) {
@@ -2574,6 +2608,7 @@ export const make = Effect.gen(function* () {
     } satisfies UsageSummary;
 
     const isSettledSummary =
+      !collectScoped &&
       !fromMemory &&
       !pricingSkipped &&
       !staleFileSnapshot &&
@@ -2678,7 +2713,122 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
-  return { readSummary, refreshRates, awaitPersisted } as const;
+  const collectThreadDirs = Effect.fn("UsageService.collectThreadDirs")(function* (
+    settings: ServerSettingsValue,
+    sessions: ReadonlyMap<UsageProviderKind, ReadonlySet<string>>,
+    matched: Set<string>,
+    windowStartMs: number,
+    retentionCutoffMs: number,
+  ) {
+    const { dirs } = yield* resolveTranscriptDirs(settings, retentionCutoffMs, false, (provider) =>
+      sessions.has(provider),
+    ).pipe(Effect.provideContext(readerContext));
+    return yield* Effect.forEach(
+      dirs,
+      Effect.fnUntraced(function* (source) {
+        const { provider, transcriptDirs } = source;
+        const ids = sessions.get(provider)!;
+        const matches = (root: string) => (name: string, filePath: string) => {
+          const stem = name.replace(/\.jsonl(?:\.zst)?$/, "");
+          return (
+            stem !== name &&
+            (ids.has(stem) ||
+              (provider === "codex"
+                ? stem.startsWith("rollout-") && ids.has(stem.slice(-36))
+                : ids.has(path.relative(root, filePath).split(path.sep)[1] ?? "")))
+          );
+        };
+        const result: ScannedDir = yield* scanTranscriptDir(source, windowStartMs, false, (roots) =>
+          Effect.promise(() =>
+            listMatchingTranscriptFiles(roots, windowStartMs, (name, filePath) =>
+              roots.some(
+                (root) => isWithinDirectory(filePath, root) && matches(root)(name, filePath),
+              ),
+            ),
+          ),
+        );
+        // A scoped scan only knows the order of its own files.
+        const { walked: _walked, ...scan } = result;
+        const files = [...(scan.files ?? [])];
+        const live = new Set(files.map((file) => file.path));
+        for (const [filePath, entry] of fileCache) {
+          if (
+            entry.provider === provider &&
+            entry.mtimeMs >= Math.max(windowStartMs, retentionCutoffMs) &&
+            !live.has(filePath) &&
+            transcriptDirs.some(
+              (root) =>
+                isWithinDirectory(filePath, root) &&
+                matches(root)(path.basename(filePath), filePath),
+            )
+          ) {
+            files.push({
+              path: filePath,
+              records: [...entry.records, ...entry.tailRecords],
+              malformedRecords: entry.malformedRecords,
+            });
+          }
+        }
+        return {
+          ...scan,
+          // A cached file would aggregate as a whole-file rollup, counting other sessions.
+          files: files.map(({ cached: _cached, ...file }) => ({
+            ...file,
+            records: file.records.filter((record) => {
+              if (!ids.has(record.sessionId)) return false;
+              matched.add(`${provider}:${record.sessionId}`);
+              return true;
+            }),
+          })),
+        } satisfies ScannedDir;
+      }),
+    );
+  });
+
+  const readThreadCost = Effect.fn("UsageService.readThreadCost")(
+    function* (threadId: ThreadId) {
+      const { sessions, partial } = yield* collectThreadSessions(threadId);
+      if (sessions.size === 0) return { costUsd: null, partial };
+      const now = yield* DateTime.now;
+      const settings = yield* readSettings;
+      const matched = new Set<string>();
+      const { summary } = yield* scanSummary(
+        {
+          sinceDay: UsageDay.make("1970-01-01"),
+          untilDay: UsageDay.make(DateTime.formatIso(now).slice(0, 10)),
+          timeZone: "UTC",
+        },
+        settings,
+        false,
+        (windowStartMs, retentionCutoffMs) =>
+          collectThreadDirs(settings, sessions, matched, windowStartMs, retentionCutoffMs),
+      );
+      yield* schedulePersist;
+      const { buckets } = summary;
+      return {
+        costUsd: buckets.some((bucket) => bucket.records > bucket.unpricedRecords)
+          ? buckets.reduce((total, bucket) => total + bucket.costUsd, 0)
+          : null,
+        partial:
+          partial ||
+          matched.size < [...sessions.values()].reduce((size, ids) => size + ids.size, 0) ||
+          buckets.some((bucket) => bucket.unpricedRecords > 0) ||
+          summary.sources.some(
+            (source) => source.status === "partial" || source.status === "failed",
+          ),
+      } satisfies ThreadUsageCost;
+    },
+    Effect.mapError(
+      (cause) =>
+        new UsageReadError({
+          reason: "scanFailed",
+          detail: "Could not read the thread's usage history.",
+          cause,
+        }),
+    ),
+  );
+
+  return { readSummary, readThreadCost, refreshRates, awaitPersisted } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
