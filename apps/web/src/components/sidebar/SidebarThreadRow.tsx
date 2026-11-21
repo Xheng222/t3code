@@ -26,6 +26,7 @@ import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state
 import {
   formatWorkingDurationLabel,
   resolveThreadProviderStack,
+  threadRuntimeCanArchive,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -42,6 +43,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
+  ArchiveIcon,
   ArrowRightLeftIcon,
   BotIcon,
   CheckIcon,
@@ -218,6 +220,9 @@ export function JumpHintBadge(props: { label: string }) {
 
 export const JUMP_HINT_SLOT_CLASS_NAME =
   "[&>:not([data-jump-hint])]:invisible [&>:not([data-jump-hint])]:absolute";
+
+const SETTLED_ACTION_CLASS_NAME =
+  "pointer-events-none absolute inset-y-0 inline-flex cursor-pointer items-center rounded-md px-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-focus-visible/sidebar-row:pointer-events-auto group-focus-visible/sidebar-row:opacity-100 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100";
 
 function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
   const startedMs = props.startedAt !== null ? Date.parse(props.startedAt) : Number.NaN;
@@ -717,6 +722,7 @@ type SidebarThreadRowProps = {
     event: PointerEvent,
   ) => void;
   onUnsettle: (threadRef: ScopedThreadRef) => void;
+  onArchive: (threadRef: ScopedThreadRef, title: string) => void;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
@@ -1738,6 +1744,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || multiline;
+    const showSettledActions = variantAction === "unsettle" && props.settlementSupported;
+    const archiveLabel =
+      showSettledActions && canOperateThread && threadRuntimeCanArchive(thread.runtime)
+        ? gt`Archive thread`
+        : null;
     return (
       <li
         data-thread-item={threadKey}
@@ -1818,6 +1829,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
+                  archiveLabel !== null && "min-w-13",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -1835,6 +1847,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     // A Woke label stays in the layout, or the buttons slide from under the pointer.
                     snoozeMenuOpen && !isWoke && "pointer-events-none absolute right-0 opacity-0",
+                    !isWoke &&
+                      showSettledActions &&
+                      "group-focus-visible/sidebar-row:opacity-0 group-has-[:focus-visible]/sidebar-row:opacity-0",
                   )}
                 >
                   {pendingSync ? (
@@ -1892,6 +1907,28 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     </span>
                   )}
                 </span>
+                {archiveLabel !== null ? (
+                  <SharedTooltipTrigger
+                    side="right"
+                    // Opens past Un-settle, since the hoverable popup would otherwise cover it.
+                    sideOffset={32}
+                    render={
+                      <button
+                        type="button"
+                        aria-label={archiveLabel}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          props.onArchive(threadRef, thread.title);
+                        }}
+                        className={cn(SETTLED_ACTION_CLASS_NAME, "right-6")}
+                      />
+                    }
+                    label={archiveLabel}
+                  >
+                    <ArchiveIcon className="size-3.5" aria-hidden />
+                  </SharedTooltipTrigger>
+                ) : null}
                 {variantAction === "unsnooze" ? (
                   !props.snoozeSupported ? null : (
                     <button
@@ -1919,7 +1956,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onClick={handleUnsettleClick}
                         onPointerDown={handleActionPointerDown}
                         className={cn(
-                          "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                          SETTLED_ACTION_CLASS_NAME,
+                          "right-0 -mr-1",
                           isWoke && "group-any-hover/sidebar-row:static",
                         )}
                       />
