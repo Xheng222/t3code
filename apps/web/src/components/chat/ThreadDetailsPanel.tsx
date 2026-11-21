@@ -19,6 +19,7 @@ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../Projec
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
+import { ThreadDetailsCost } from "./ThreadDetailsCost.fork";
 import { ThreadTasksPanel } from "./ThreadTasksPanel.fork";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -317,6 +318,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           usage: visible.usage ? (
             <ThreadDetailsUsage {...props.usage} environmentId={props.environmentId} />
           ) : null,
+          cost:
+            visible.cost && props.isServerThread ? (
+              <ThreadDetailsCost {...activeThreadRef} />
+            ) : null,
           context:
             visible.context && props.usage.contextWindow ? (
               <ThreadDetailsContext usage={props.usage.contextWindow} />
