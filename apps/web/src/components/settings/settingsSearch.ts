@@ -989,6 +989,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "terminal-shell",
+    title: msg("Shell"),
+    to: "/settings/general",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("terminal shell program executable path nu nushell bash zsh fish pwsh powershell cmd"),
+    ],
+  },
+  {
     id: "response-streaming",
     title: msg("Response streaming"),
     to: "/settings/threads",

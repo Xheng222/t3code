@@ -124,6 +124,7 @@
       },
       "locked": true
     },
+    "terminalShell": { "value": "", "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
