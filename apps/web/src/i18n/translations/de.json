@@ -1,4 +1,8 @@
 {
+  "6b4232163a47c123": "Shell",
+  "1957f6a28a7aa726": "terminal shell program executable path nu nushell bash zsh fish pwsh powershell cmd",
+  "3320d7f38737835c": "Programm, das neue Terminals starten, als Name oder vollständiger Pfad ohne Argumente, etwa nu oder pwsh. Leer lassen, um die Standard-Shell zu verwenden.",
+  "9e0b69034e55d3f5": "Reset shell to default",
   "413e4a5233c2371d": "Dieser Thread und alle seine Subagenten in dieser Umgebung",
   "8f977eed716f0ef7": "Ein Teil der Nutzung fehlt oder kann nicht berechnet werden",
   "f0833de476dcf582": [["first"], " und ", ["second"]],
