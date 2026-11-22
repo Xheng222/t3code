@@ -1,4 +1,8 @@
 {
+  "698cfe3475b344f7": "Powłoka",
+  "e80622746ecb9ed8": "terminal shell program executable path nu nushell bash zsh fish pwsh powershell cmd",
+  "61b89db5df7c4b45": "Program uruchamiany w nowych terminalach, podany jako nazwa lub pełna ścieżka bez argumentów, na przykład nu lub pwsh. Zostaw puste, aby użyć powłoki domyślnej.",
+  "8aef57503db92d2f": "Reset shell to default",
   "e599f2b8b3761d72": "Ten wątek i wszystkie jego subagenty w tym środowisku",
   "2fb964452626d511": "Brakuje części danych o użyciu albo nie można ich wycenić",
   "3e02681d193dc238": "{first} i {second}",
