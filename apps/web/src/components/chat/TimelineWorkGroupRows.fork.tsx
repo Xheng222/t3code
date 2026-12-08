@@ -1,4 +1,3 @@
-import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import {
   WorkLogBlock,
   WorkLogButton,
@@ -15,10 +14,9 @@ import { useAssetUrls } from "~/assets/assetUrls";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { memo, use, type ReactNode } from "react";
+import { memo, use, useState, type ReactNode } from "react";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import type { MessageResolver } from "~/i18n/messages";
-import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
 import { Minimize2Icon } from "lucide-react";
 import { Button } from "../ui/button";
@@ -43,9 +41,8 @@ import {
 } from "./timelineRowContext.fork";
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
-import { SimpleWorkEntryRow } from "./TimelineWorkEntryRow.fork";
+import { SimpleWorkEntryRow, type LiveTailPosition } from "./TimelineWorkEntryRow.fork";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
-import { TimelineDisclosure, useClosingMotionChildren } from "./timelineMotion.fork";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
   anchorKey,
@@ -53,7 +50,9 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   groupId,
   displayLabel,
   viewedImagePaths,
-  preview = false,
+  live,
+  thoughtPart,
+  newest = false,
 }: {
   anchorKey: string;
   groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
@@ -61,7 +60,12 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   displayLabel?: string | undefined;
   /** The whole group's viewed images, when this section shows only some of its entries. */
   viewedImagePaths?: ReadonlyArray<string> | undefined;
-  preview?: boolean;
+  /** Where the entry sits in a collapsed live group's tail. */
+  live?: LiveTailPosition | undefined;
+  /** The paragraph a reasoning entry's row shows. */
+  thoughtPart?: number | undefined;
+  /** The newest entry of a live group. */
+  newest?: boolean;
 }) {
   const { workspaceRoot } = use(TimelineRowCtx);
   const { onWorkEntryToggle, workGroupViewState } = use(ForkTimelineRowCtx);
@@ -84,7 +88,10 @@ export const WorkGroupSection = memo(function WorkGroupSection({
       workspaceRoot={workspaceRoot}
       displayLabel={displayLabel}
       onToggleEntry={onToggleEntry}
-      preview={preview}
+      live={live}
+      thoughtPart={thoughtPart}
+      newest={newest}
+      anchorKey={anchorKey}
     />
   ));
   if (!groupId) return <section aria-label={gt`Activity`}>{content}</section>;
@@ -273,19 +280,10 @@ function CompactingLabel({ createdAt }: { createdAt: string | null }) {
 function LiveWorkEntryTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "work-live" }> }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
-  const label = processActivityLabel(row.entry, m);
-
-  const item = row.entry.projectedItem?.item;
-  const pendingApproval =
-    item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
-  if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
-
-  const failed = workEntryDisplayIndicatesToolFailure(row.entry);
   return (
     <WorkGroupHeader
-      label={label}
+      label={processActivityLabel(row.entry, m)}
       active
-      failed={failed}
       expanded={row.expanded}
       count={row.groupedEntries.length}
       createdAt={row.createdAt}
@@ -303,7 +301,6 @@ export function ProcessGroupTimelineRow({
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
   const { providerStartingLabel, providerStarting } = use(TimelineRowActivityCtx);
-  const closingHistory = useClosingMotionChildren();
   return (
     <WorkLogBlock layout="group-header" continues={row.continuesWorkLog}>
       {row.kind === "work-waiting" ? (
@@ -329,22 +326,6 @@ export function ProcessGroupTimelineRow({
       ) : (
         <WorkGroupToggleTimelineRow row={row} />
       )}
-      <TimelineDisclosure
-        open={row.kind === "work-live" && !row.expanded}
-        retainOnClose={row.kind !== "work-live" || !row.expanded}
-        measureOnly={closingHistory}
-      >
-        {row.kind === "work-live" ? (
-          <div data-activity-preview className="ml-2 border-l border-border/60 pl-2 pb-1">
-            <WorkGroupSection
-              anchorKey={row.id}
-              groupedEntries={[row.entry]}
-              groupId={row.groupId}
-              preview
-            />
-          </div>
-        ) : null}
-      </TimelineDisclosure>
     </WorkLogBlock>
   );
 }
@@ -359,12 +340,25 @@ function WorkGroupToggleTimelineRow({
     <WorkGroupHeader
       label={row.summary}
       count={row.hiddenCount}
-      failed={row.hasFailure}
       expanded={row.expanded}
       createdAt={row.createdAt}
       timestampFormat={ctx.timestampFormat}
       onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     />
+  );
+}
+
+/** Fades in a new text, never the first. */
+function ChangingText({ text }: { text: string }) {
+  const [shown, setShown] = useState({ text, changed: false });
+  if (shown.text !== text) setShown({ text, changed: true });
+  return (
+    <span
+      key={text}
+      className={shown.changed || shown.text !== text ? "timeline-text-in" : undefined}
+    >
+      {text}
+    </span>
   );
 }
 
@@ -374,13 +368,11 @@ export function WorkGroupHeader(props: {
   active?: boolean;
   trailing?: ReactNode;
   count: number;
-  failed?: boolean | undefined;
   expanded: boolean;
   createdAt: string | null;
   timestampFormat: TimestampFormat;
   onToggle?: () => void;
 }) {
-  const gt = useGT();
   const hasHistory = props.count > 0;
   const content = {
     icon: props.icon,
@@ -395,7 +387,7 @@ export function WorkGroupHeader(props: {
           ref={props.active ? observeVisibleAnimation : undefined}
           className={props.active ? "live-tool-shine" : undefined}
         >
-          {props.label}
+          <ChangingText text={props.label} />
         </span>
       </span>
     ),
@@ -413,15 +405,14 @@ export function WorkGroupHeader(props: {
       </span>
     ),
   };
-  const label = props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label;
   return hasHistory ? (
     <WorkLogButton
       {...content}
-      aria-label={label}
+      aria-label={props.label}
       aria-expanded={props.expanded}
       onClick={props.onToggle}
     />
   ) : (
-    <WorkLogRow {...content} aria-label={label} />
+    <WorkLogRow {...content} aria-label={props.label} />
   );
 }

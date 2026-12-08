@@ -6,14 +6,17 @@ import { environmentThreadDetails } from "../../state/threads";
 import { subagentGroupSummary } from "@t3tools/client-runtime/state/subagent-display";
 import { useMessages } from "gt-react";
 import { memo, use, useState } from "react";
-import { SubagentElapsed, subagentStatusVisual, V2LifecycleRow } from "./V2LifecycleRow";
+import { SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
 import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { ForkTimelineRowCtx } from "./timelineRowContext.fork";
 import { WorkGroupHeader } from "./TimelineWorkGroupRows.fork";
-import { usePacedActivity } from "./activityPresentation.fork";
+import { LIVE_TAIL_ENTRIES, usePacedActivity } from "./activityPresentation.fork";
 
-/** Every subagent row renders as a process group, even with a single member. */
+/**
+ * Every subagent row renders as a process group, even with a single member. Members are links to
+ * their threads, so the group's window shows whole members inside its one row.
+ */
 export const V2SubagentGroup = memo(function V2SubagentGroup({
   row,
 }: {
@@ -52,17 +55,10 @@ export const V2SubagentGroup = memo(function V2SubagentGroup({
     immediate: !current || expanded || forkCtx.activityImmediate,
     paused: forkCtx.presentationPaused,
   });
-  const header =
-    current && latest
-      ? {
-          label:
-            row.waitingLabel ??
-            m(
-              subagentStatusVisual(latest.status === "completed" ? "running" : latest.status).label,
-            ),
-          failed: latest.status === "failed",
-        }
-      : subagentGroupSummary(agents, m);
+  // A current group shows its last members up to the paced one, and counts what it has shown.
+  const end = current && latest ? agents.indexOf(latest) + 1 : 0;
+  const label =
+    row.waitingLabel ?? subagentGroupSummary(end > 0 ? agents.slice(0, end) : agents, m).label;
   const [wasCurrent, setWasCurrent] = useState(current);
   if (wasCurrent !== current) {
     setWasCurrent(current);
@@ -77,48 +73,39 @@ export const V2SubagentGroup = memo(function V2SubagentGroup({
     else ctx.workGroupViewState.expandedEntries.add(groupId);
     setExpanded(!expanded);
   };
-  // The current group keeps its latest member in place; the others open and close around it.
-  const pivot = current && latest ? members.findIndex((item) => item.id === latest.item.id) : -1;
-  const member = (item: (typeof members)[number]) => (
-    <V2LifecycleRow
-      environmentId={ctx.activeThreadEnvironmentId}
-      key={item.id}
-      item={item}
-      runs={ctx.runs}
-      onOpenThread={ctx.onOpenThread}
-    />
-  );
+
   return (
     <div data-subagent-group>
       <WorkLogBlock layout="group-header" continues={row.continuesWorkLog}>
         <WorkGroupHeader
-          label={header.label}
-          active={current}
+          label={label}
+          active={row.waitingLabel !== undefined}
           trailing={
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
               <SubagentElapsed agent={subagentGroupTiming(agents)} />
             </span>
           }
           count={members.length}
-          failed={header.failed}
           expanded={expanded}
           createdAt={row.createdAt}
           timestampFormat={ctx.timestampFormat}
           onToggle={toggle}
         />
-        <TimelineDisclosure open={expanded || pivot >= 0}>
+        <TimelineDisclosure open={expanded || end > 0}>
           <div className="ml-2 border-l border-border/60 pl-2 pb-1">
-            <TimelineDisclosure open={expanded} slide={pivot >= 0}>
-              {(pivot >= 0 ? members.slice(0, pivot) : members).map(member)}
-            </TimelineDisclosure>
-            {pivot >= 0 ? (
-              <>
-                {member(members[pivot]!)}
-                <TimelineDisclosure open={expanded}>
-                  {members.slice(pivot + 1).map(member)}
-                </TimelineDisclosure>
-              </>
-            ) : null}
+            {members.map((item, index) => (
+              <TimelineDisclosure
+                key={item.id}
+                open={expanded || (index < end && index >= end - LIVE_TAIL_ENTRIES)}
+              >
+                <V2LifecycleRow
+                  environmentId={ctx.activeThreadEnvironmentId}
+                  item={item}
+                  runs={ctx.runs}
+                  onOpenThread={ctx.onOpenThread}
+                />
+              </TimelineDisclosure>
+            ))}
           </div>
         </TimelineDisclosure>
       </WorkLogBlock>

@@ -1,6 +1,7 @@
 import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts";
 import { type LegendListRef } from "@legendapp/list/react";
 import { createRef, useState, type ComponentProps, type ReactElement } from "react";
+import { DateTime } from "effect";
 import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -9,6 +10,7 @@ import "~/index.css";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, type Screen } from "../../../test/render";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { LIVE_TAIL_ENTRIES } from "./activityPresentation.fork";
 import { CHAT_TIMELINE_ANCHOR_OFFSET } from "./timelineScrollAnchoring";
 import { useTimelineFollow } from "./useTimelineFollow";
 
@@ -96,6 +98,10 @@ function work(id: string, entry: Record<string, unknown>): Entry {
     entry: { id, createdAt: CREATED_AT, ...entry },
   } as Entry;
 }
+
+/** Ids `a`, `b`, … */
+const letters = (count: number) =>
+  Array.from({ length: count }, (_, index) => String.fromCharCode(97 + index));
 
 function v2Item(type: string, fields: Record<string, unknown>) {
   const id = (fields.id as string | undefined) ?? type;
@@ -211,6 +217,27 @@ function processThread(lines: number, commands = 3): Entry[] {
   ];
 }
 
+function subagent(id: string) {
+  return {
+    id,
+    kind: "event",
+    createdAt: CREATED_AT,
+    projectedItem: v2Item("subagent", {
+      id,
+      runId: null,
+      status: "running",
+      title: `Agent ${id}`,
+      subagentId: id,
+      origin: "provider_native",
+      driver: "claudeAgent",
+      providerInstanceId: "claudeAgent",
+      childThreadId: null,
+      prompt: `Inspect ${id}`,
+      result: null,
+    }),
+  } as Entry;
+}
+
 /** Opens the running group's history and scrolls to its end. */
 async function openProcessHistory(screen: Screen, viewport: HTMLElement) {
   await click(
@@ -223,6 +250,24 @@ async function openProcessHistory(screen: Screen, viewport: HTMLElement) {
   await vi.waitFor(() =>
     expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2),
   );
+}
+
+/** Opens the windows of an open entry, which it remembers when it closes and reopens. */
+async function openWindows(screen: Screen, entry: HTMLElement) {
+  for (const element of entry.querySelectorAll<HTMLElement>(
+    "[data-window-open=false][data-window-over]",
+  ))
+    await click(element);
+  await motionSettled(screen);
+}
+
+/** Leaves an entry closed with its windows open, so it reopens at its full height. */
+async function openWindowsClosed(screen: Screen, entry: HTMLElement) {
+  await click(entry);
+  await motionSettled(screen);
+  await openWindows(screen, entry);
+  await click(entry);
+  await motionSettled(screen);
 }
 
 function processEntry(screen: Screen, id: string) {
@@ -317,31 +362,13 @@ describe("MessagesTimeline work rows", () => {
     expect(Number.parseFloat(row.style.height)).toBeLessThan(natural);
   });
 
-  it("slides the latest running subagent up while its group collapses", async () => {
+  it("slides the latest running subagents up while their group collapses to its tail", async () => {
     using _threadAtom = vi
       .spyOn(environmentThreadDetails, "threadAtom")
       .mockReturnValue(
         Atom.make({ projection: { subagents: [], turnItems: [], visibleTurnItems: [] } }) as never,
       );
-    const subagent = (id: string) =>
-      ({
-        id,
-        kind: "event",
-        createdAt: CREATED_AT,
-        projectedItem: v2Item("subagent", {
-          id,
-          runId: null,
-          status: "running",
-          title: `Agent ${id}`,
-          subagentId: id,
-          origin: "provider_native",
-          driver: "claudeAgent",
-          providerInstanceId: "claudeAgent",
-          childThreadId: null,
-          prompt: `Inspect ${id}`,
-          result: null,
-        }),
-      }) as Entry;
+    const ids = letters(LIVE_TAIL_ENTRIES + 2);
     await using screen = await render(
       <MessagesTimeline
         {...baseProps()}
@@ -350,9 +377,7 @@ describe("MessagesTimeline work rows", () => {
         timelineEntries={[
           message("Earlier reply", { role: "assistant" }, "history"),
           message("Delegate the review", {}, "prompt"),
-          subagent("a"),
-          subagent("b"),
-          subagent("c"),
+          ...ids.map(subagent),
         ]}
       />,
       { container: timelineContainer("1200px", 900) },
@@ -360,7 +385,7 @@ describe("MessagesTimeline work rows", () => {
     const group = () => screen.container.querySelector<HTMLElement>("[data-subagent-group]")!;
     const latest = () =>
       [...group().querySelectorAll<HTMLElement>('[data-v2-item-type="subagent"]')].find((row) =>
-        row.textContent?.includes("Agent c"),
+        row.textContent?.includes(`Agent ${ids.at(-1)}`),
       )!;
     await vi.waitFor(() => {
       expect(latest()).toBeDefined();
@@ -388,6 +413,54 @@ describe("MessagesTimeline work rows", () => {
     expect(rowMask).toBe("");
   });
 
+  it("advances a subagent group's tail with one member sliding out as the next comes in", async () => {
+    using _threadAtom = vi
+      .spyOn(environmentThreadDetails, "threadAtom")
+      .mockReturnValue(
+        Atom.make({ projection: { subagents: [], turnItems: [], visibleTurnItems: [] } }) as never,
+      );
+    const ui = (ids: string[]) => (
+      <MessagesTimeline
+        {...props}
+        isWorking
+        runlessWorkActive
+        timelineEntries={[message("Delegate the review", {}, "prompt"), ...ids.map(subagent)]}
+      />
+    );
+    const props = baseProps();
+    await using screen = await render(ui([]), { container: timelineContainer("1200px", 900) });
+    await expect.element(screen.getByText("Delegate the review")).toBeVisible();
+    // Pacing measures intervals on the clock the timers run on.
+    using _timers = fakeTimers();
+    // A full tail, then one more member.
+    const ids = letters(LIVE_TAIL_ENTRIES + 1);
+    const next = ids.at(-1)!;
+    await screen.rerender(ui(ids.slice(0, -1)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const group = () => screen.container.querySelector<HTMLElement>("[data-subagent-group]")!;
+    const member = (id: string) =>
+      [...group().querySelectorAll<HTMLElement>('[data-v2-item-type="subagent"]')].find((row) =>
+        row.textContent?.includes(`Agent ${id}`),
+      );
+    expect(member(ids.at(-2)!)).toBeDefined();
+    const row = group().closest<HTMLElement>("[data-timeline-motion-row]")!;
+    const height = row.offsetHeight;
+    await screen.rerender(ui(ids));
+    // Pacing admits the new member once the latest has shown long enough.
+    for (let step = 0; step < 20 && !member(next); step += 1)
+      await act(() => vi.advanceTimersByTimeAsync(50));
+    await act(() => vi.advanceTimersByTimeAsync(60));
+    // Mid-advance, the leaving member is still there and the members after it are moving up.
+    expect(member("a")).toBeDefined();
+    expect(
+      member("b")!.closest("[data-motion-disclosure]")!.parentElement!.style.transform,
+    ).toContain("translateY(-");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(member("a")).toBeUndefined();
+    expect(member(next)).toBeDefined();
+    expect(row.offsetHeight).toBeCloseTo(height, 0);
+  });
+
   it.each([
     { size: "short", lines: 12, endInView: true },
     { size: "tall", lines: 80, endInView: false },
@@ -403,6 +476,11 @@ describe("MessagesTimeline work rows", () => {
       const viewport = props.listRef.current!.getScrollableNode()!;
       await openProcessHistory(screen, viewport);
       const entry = processEntry(screen, "c");
+      await openWindowsClosed(screen, entry);
+      viewport.scrollTop = viewport.scrollHeight;
+      await vi.waitFor(() =>
+        expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2),
+      );
       const line = entry.firstElementChild as HTMLElement;
       const row = entry.closest<HTMLElement>("[data-timeline-motion-row]")!;
       const top = viewport.getBoundingClientRect().top;
@@ -475,7 +553,7 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
-  it("keeps following while the live preview's entry opens and grows", async () => {
+  it("keeps following while a live tail entry opens and grows", async () => {
     const props = runningProps(PROCESS_RUN_ID);
     const entries = processThread(60);
     await using screen = await render(<FollowedTimeline {...props} timelineEntries={entries} />, {
@@ -485,16 +563,18 @@ describe("MessagesTimeline work rows", () => {
     const distanceFromEnd = () =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
-    const preview = screen.container.querySelector<HTMLElement>(
-      '[data-timeline-row-kind="work-live"] [data-activity-preview] [aria-expanded]',
-    )!;
+    const preview = [
+      ...screen.container.querySelectorAll<HTMLElement>("[data-live-tail] [aria-expanded]"),
+    ].at(-1)!;
+    await openWindowsClosed(screen, preview.closest<HTMLElement>("[data-work-entry-id]")!);
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
     const row = preview.closest<HTMLElement>("[data-timeline-motion-row]")!;
     const closed = row.offsetHeight;
     {
       using _timers = fakeTimers();
       await click(preview);
       await act(() => vi.advanceTimersByTimeAsync(300));
-      // As for a history entry, only the part that ends in view animates.
+      // As for an entry of an opened group, only the part that ends in view animates.
       expect(row.style.height).not.toBe("");
       expect(row.offsetHeight - closed).toBeLessThan(viewport.clientHeight);
       await act(() => vi.advanceTimersByTimeAsync(1000));
@@ -522,6 +602,61 @@ describe("MessagesTimeline work rows", () => {
     });
   });
 
+  it("opens a file change on its patch, which the wire leaves out", async () => {
+    const fields = {
+      id: "edit-a",
+      fileName: "src/a.ts",
+      additions: 2,
+      deletions: 1,
+      updatedAt: DateTime.makeUnsafe(CREATED_AT),
+    };
+    const patch = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1,3 +1,4 @@",
+      " one",
+      "-two",
+      "+TWO",
+      "+three",
+      " four",
+      "",
+    ].join("\n");
+    const fetched = v2Item("file_change", { ...fields, diffStr: patch }) as { item: unknown };
+    using _query = stubEnvironmentQuery("", { item: fetched.item });
+    const openDiff = vi.fn();
+    const props = runningProps(PROCESS_RUN_ID, { onOpenToolDiff: openDiff });
+    await using screen = await render(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[
+          message("Edit the file", { runId: PROCESS_RUN_ID }, "process-prompt"),
+          work("a", {
+            runId: PROCESS_RUN_ID,
+            itemType: "file_change",
+            tone: "tool",
+            label: "File change",
+            changedFiles: ["src/a.ts"],
+            toolLifecycleStatus: "completed",
+            projectedItem: v2Item("file_change", fields),
+          }),
+          command(PROCESS_RUN_ID, "b"),
+        ]}
+      />,
+      { container: timelineContainer("600px") },
+    );
+    await openProcessHistory(screen, props.listRef.current!.getScrollableNode()!);
+    const entry = processEntry(screen, "a");
+    await click(entry);
+    await motionSettled(screen);
+    await vi.waitFor(() => {
+      const lines = [...entry.querySelectorAll("code")].map((line) => line.textContent);
+      expect(lines).toEqual(["one", "two", "TWO", "three", "four"]);
+    });
+    await click(screen.getByRole("button", { name: "Open diff" }).element() as HTMLElement);
+    expect(openDiff).toHaveBeenCalledWith(expect.objectContaining({ itemId: "edit-a" }));
+  });
+
   it("collapses a stuck entry in place from what is visible of it", async () => {
     const props = runningProps(PROCESS_RUN_ID);
     await using screen = await render(
@@ -535,6 +670,8 @@ describe("MessagesTimeline work rows", () => {
     await click(processEntry(screen, "c"));
     await click(entry);
     await motionSettled(screen);
+    await openWindows(screen, processEntry(screen, "c"));
+    await openWindows(screen, entry);
     const line = entry.firstElementChild as HTMLElement;
     const row = entry.closest<HTMLElement>("[data-timeline-motion-row]")!;
     const next = () =>
@@ -703,7 +840,7 @@ describe("MessagesTimeline messages", () => {
   });
 });
 
-it("paces activity changes while keeping progress live and selecting the newest pending entry", async () => {
+it("paces the live tail while keeping progress live and selecting the newest pending entry", async () => {
   const props = baseProps();
   const history = message("Earlier reply", { role: "assistant" }, "activity-history");
   const prompt = message("Run the checks", {}, "activity-prompt");
@@ -725,6 +862,16 @@ it("paces activity changes while keeping progress live and selecting the newest 
       toolLifecycleStatus: "inProgress",
     });
   const first = command("first");
+  // With these between them, the tail fills up to `latest`, so the next entry pushes one out.
+  const middle = Array.from({ length: LIVE_TAIL_ENTRIES - 3 }, (_, index) =>
+    work(`activity-middle-${index}`, {
+      itemType: "command_execution",
+      tone: "tool",
+      label: "Command",
+      command: `echo middle ${index}`,
+      toolLifecycleStatus: "completed",
+    }),
+  );
   const latest = command("latest");
   const nextThought = work("activity-next-thought", {
     runId: null,
@@ -747,16 +894,17 @@ it("paces activity changes while keeping progress live and selecting the newest 
   await using screen = await render(<MessagesTimeline {...props} timelineEntries={[history]} />);
   await expect.element(screen.getByText("Earlier reply")).toBeVisible();
   using _timers = fakeTimers();
-  const preview = () => screen.container.querySelector("[data-activity-preview]")?.textContent;
-  const previewRow = () => screen.container.querySelector("[data-activity-preview]");
-  const status = () =>
-    screen.container.querySelector('[data-timeline-row-kind="work-live"] .live-tool-shine')
-      ?.textContent;
+  // Rows still leaving keep their content but not their id.
+  const tailRows = () => [
+    ...screen.container.querySelectorAll("[data-timeline-row-id] [data-live-tail]"),
+  ];
+  const tail = () => tailRows().map((row) => row.textContent ?? "");
+  const tailEnd = () => tail().at(-1);
   await screen.rerender(ui([]));
   let waiting = screen.container.querySelector('[data-timeline-row-kind="work-waiting"]')!;
   const waitingLabel = waiting.textContent;
   expect(waitingLabel).toMatch(/^[A-Z][a-z]+ing/);
-  expect(previewRow()).toBeNull();
+  expect(tail()).toEqual([]);
   await screen.rerender(ui([]));
   expect(waiting.textContent).toBe(waitingLabel);
   await screen.rerender(
@@ -768,10 +916,9 @@ it("paces activity changes while keeping progress live and selecting the newest 
   await screen.rerender(ui([]));
   waiting = screen.container.querySelector('[data-timeline-row-kind="work-waiting"]')!;
   await screen.rerender(ui([thought]));
-  expect(preview()).toContain("This thought should remain readable.");
-  expect(screen.container.querySelector('[data-timeline-row-kind="work-live"]')).toBe(waiting);
-  const mountedPreview = previewRow();
-  const mountedGroup = mountedPreview!.closest("[data-timeline-row-id]");
+  expect(tailEnd()).toContain("This thought should remain readable.");
+  const mountedGroup = screen.container.querySelector('[data-timeline-row-kind="work-live"]');
+  expect(mountedGroup).toBe(waiting);
   await act(() => vi.advanceTimersByTimeAsync(3600));
   thought = work("activity-thought", {
     runId: null,
@@ -782,40 +929,51 @@ it("paces activity changes while keeping progress live and selecting the newest 
     toolLifecycleStatus: "completed",
   });
   await screen.rerender(ui([thought, first]));
-  expect(status()).toBe("Thinking");
-  expect(preview()).toBe("The final paragraph arrived with the tool.");
+  // The thought's last paragraph restarts its interval, so the tail still ends at it, each
+  // paragraph a thought of its own.
+  expect(tail()).toHaveLength(2);
+  expect(tailEnd()).toContain("The final paragraph arrived with the tool.");
   await act(() => vi.advanceTimersByTimeAsync(400));
-  await screen.rerender(ui([thought, first, latest]));
-  expect(status()).toBe("Thinking");
+  await screen.rerender(ui([thought, first, ...middle, latest]));
   await act(() => vi.advanceTimersByTimeAsync(199));
-  expect(preview()).toBe("The final paragraph arrived with the tool.");
+  expect(tailEnd()).toContain("The final paragraph arrived with the tool.");
   await act(() => vi.advanceTimersByTimeAsync(1));
-  expect(status()).toBe("Running command");
-  expect(preview()).toContain("echo latest");
-  expect(previewRow()).toBe(mountedPreview);
-  expect(screen.container.textContent).not.toContain("echo first");
+  // What arrived meanwhile joins at once, up to the newest entry.
+  expect(tail()).toHaveLength(LIVE_TAIL_ENTRIES);
+  expect(tailEnd()).toContain("echo latest");
   await screen.getByRole("button", { name: "echo latest", exact: true }).click();
-  await screen.rerender(ui([thought, first, command("latest", "updated output")]));
-  expect(preview()).toContain("updated output");
+  const latestRow = tailRows().at(-1);
+  await screen.rerender(ui([thought, first, ...middle, command("latest", "updated output")]));
+  expect(tailEnd()).toContain("updated output");
   await act(() => vi.advanceTimersByTimeAsync(100));
-  await screen.rerender(ui([thought, first, command("latest", "newest output"), nextThought]));
-  expect(status()).toBe("Running command");
-  expect(preview()).toContain("newest output");
+  await screen.rerender(
+    ui([thought, first, ...middle, command("latest", "newest output"), nextThought]),
+  );
+  expect(tailEnd()).toContain("newest output");
   await act(() => vi.advanceTimersByTimeAsync(500));
-  expect(status()).toBe("Thinking");
-  expect(preview()).toContain("The next thought.");
+  // The oldest entry leaves at the top; the opened one moves up and stays open.
+  expect(tail()).toHaveLength(LIVE_TAIL_ENTRIES);
+  expect(tail()[0]).toContain("echo first");
+  expect(tailEnd()).toContain("The next thought.");
+  expect(tailRows().at(-2)).toBe(latestRow);
+  expect(
+    screen.getByRole("button", { name: "echo latest", exact: true }).element().ariaExpanded,
+  ).toBe("true");
   const paragraph = screen.container.querySelector(
     ".process-reasoning .chat-markdown[data-streaming] > p",
   )!;
   expect(getComputedStyle(paragraph).transitionDuration).toBe("0s");
   await act(() => vi.advanceTimersByTimeAsync(700));
-  await screen.rerender(ui([thought, first, latest, nextThought, command("after-idle")]));
-  expect(preview()).toContain("echo after-idle");
+  await screen.rerender(
+    ui([thought, first, ...middle, latest, nextThought, command("after-idle")]),
+  );
+  expect(tailEnd()).toContain("echo after-idle");
   await screen.rerender(
     ui(
       [
         thought,
         first,
+        ...middle,
         latest,
         nextThought,
         command("after-idle"),
@@ -828,22 +986,20 @@ it("paces activity changes while keeping progress live and selecting the newest 
   expect(screen.container.querySelector('[data-timeline-row-kind="work-toggle"]')).toBe(
     mountedGroup,
   );
-  expect(mountedGroup!.querySelector("[data-activity-preview]")).toBeNull();
+  expect(tail()).toEqual([]);
   await screen.rerender(
     ui([thought, first, latest, nextThought, command("find")], props.routeThreadKey, true),
   );
-  expect(preview()).toContain("echo find");
+  expect(tailEnd()).toContain("echo find");
   await screen.rerender(ui([command("another-thread")], "activity-other-thread"));
-  expect(preview()).toContain("echo another-thread");
+  expect(tailEnd()).toContain("echo another-thread");
 });
 
-it("carries the live preview's expansion through its turn, apart from the group's history", async () => {
+it("keeps an entry's own expansion through the live tail and its opened group", async () => {
   const props = baseProps();
-  const turnOne = RunId.make("preview-turn-1");
-  const turnTwo = RunId.make("preview-turn-2");
-  const history = message("Earlier reply", { role: "assistant" }, "preview-history");
-  const prompt = (runId: RunId) => message(`Start ${runId}`, { runId }, `prompt-${runId}`);
-  const command = (id: string, runId = turnOne) =>
+  const runId = RunId.make("tail-turn");
+  const history = message("Earlier reply", { role: "assistant" }, "tail-history");
+  const command = (id: string) =>
     work(id, {
       runId,
       itemType: "command_execution",
@@ -853,137 +1009,110 @@ it("carries the live preview's expansion through its turn, apart from the group'
       detail: `${id} output`,
       toolLifecycleStatus: "inProgress",
     });
-  const thought = work("preview-thought", {
-    runId: turnOne,
-    itemType: "reasoning",
-    tone: "thinking",
-    label: "Thinking",
-    detail: "Weighing the next step.",
-    toolLifecycleStatus: "inProgress",
-  });
-  const prose = message("First step done.", { role: "assistant", runId: turnOne }, "preview-prose");
-  const ui = (runId: RunId, entries: Entry[]) => (
+  const ui = (entries: Entry[]) => (
     <MessagesTimeline
       {...props}
       isWorking
       latestRun={{ runId, status: "running", startedAt: CREATED_AT, completedAt: null }}
-      timelineEntries={[history, ...entries]}
+      timelineEntries={[history, message("Start", { runId }, "tail-prompt"), ...entries]}
     />
   );
   await using screen = await render(<MessagesTimeline {...props} timelineEntries={[history]} />);
   await expect.element(screen.getByText("Earlier reply")).toBeVisible();
   using _timers = fakeTimers();
-  const liveRow = '[data-timeline-row-kind="work-live"]';
-  const preview = () => screen.container.querySelector(`${liveRow} [data-activity-preview]`);
-  const previewExpanded = () =>
-    preview()?.querySelector("[aria-expanded]")?.getAttribute("aria-expanded");
-  const historyToggle = (id: string) =>
-    screen.container.querySelector<HTMLElement>(
-      `[data-timeline-row-id$=":entry:${id}"] [aria-expanded]`,
-    )!;
+  const expanded = (id: string) =>
+    screen.container
+      .querySelector(`[data-timeline-row-id$=":entry:${id}"] [aria-expanded]`)
+      ?.getAttribute("aria-expanded");
   const toggleGroup = () =>
-    click(screen.container.querySelector<HTMLElement>(`${liveRow} button[aria-expanded]`)!);
-  await screen.rerender(ui(turnOne, [prompt(turnOne), command("a")]));
-  expect(previewExpanded()).toBe("false");
-  await click(preview()!.querySelector<HTMLElement>("[aria-expanded]")!);
-  expect(previewExpanded()).toBe("true");
-  await toggleGroup();
-  expect(historyToggle("a").getAttribute("aria-expanded")).toBe("false");
-  await click(historyToggle("a"));
-  await click(historyToggle("a"));
-  expect(historyToggle("a").getAttribute("aria-expanded")).toBe("false");
-  await toggleGroup();
-  expect(previewExpanded()).toBe("true");
-  await screen.rerender(ui(turnOne, [prompt(turnOne), command("a"), thought]));
-  await act(() => vi.advanceTimersByTimeAsync(600));
-  expect(preview()?.textContent).toContain("Weighing the next step.");
-  await screen.rerender(ui(turnOne, [prompt(turnOne), command("a"), thought, prose, command("b")]));
-  await act(() => vi.advanceTimersByTimeAsync(1000));
-  expect(preview()?.textContent).toContain("echo b");
-  expect(previewExpanded()).toBe("true");
-  await screen.rerender(
-    ui(turnTwo, [
-      prompt(turnOne),
-      command("a"),
-      thought,
-      prose,
-      command("b"),
-      prompt(turnTwo),
-      command("c", turnTwo),
-    ]),
+    click(
+      screen.container.querySelector<HTMLElement>(
+        '[data-timeline-row-kind="work-live"] button[aria-expanded]',
+      )!,
+    );
+  await screen.rerender(ui([command("a")]));
+  expect(expanded("a")).toBe("false");
+  await click(
+    screen.container.querySelector<HTMLElement>(
+      '[data-timeline-row-id$=":entry:a"] [aria-expanded]',
+    )!,
   );
-  expect(preview()?.textContent).toContain("echo c");
-  expect(previewExpanded()).toBe("false");
+  await toggleGroup();
+  expect(expanded("a")).toBe("true");
+  await toggleGroup();
+  expect(expanded("a")).toBe("true");
+  // One entry more than the tail shows, so `a` leaves it.
+  const ids = letters(LIVE_TAIL_ENTRIES + 1);
+  await screen.rerender(ui(ids.map(command)));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(expanded("a")).toBeUndefined();
+  expect(expanded(ids.at(-1)!)).toBe("false");
+  await toggleGroup();
+  expect(expanded("a")).toBe("true");
 });
 
-it.each(["had not started", "was streaming"])(
-  "shows a reply that finished away at once when the thread opened on a copy where it %s",
-  async (stale) => {
-    const props = baseProps();
-    const runId = RunId.make("background-run");
-    const reply = "The background turn finished while you were away. ".repeat(60);
-    const answer = (text: string, streaming: boolean) =>
-      message(text, { role: "assistant", runId, streaming }, "background-reply");
-    const ui = (later: Entry[], running: boolean, synced: boolean) => (
-      <MessagesTimeline
-        {...props}
-        isWorking={running}
-        syncing={!synced}
-        latestRun={{
-          runId,
-          status: running ? "running" : "completed",
-          startedAt: CREATED_AT,
-          completedAt: running ? null : CREATED_AT,
-          turnEnded: !running,
-        }}
-        timelineEntries={[
-          message("Earlier answer", { role: "assistant" }, "earlier"),
-          message("Do the background work", { runId, inputIntent: "turn_start" }, "prompt"),
-          ...later,
-        ]}
-      />
-    );
-    await using screen = await render(
-      ui(stale === "was streaming" ? [answer(reply.slice(0, 120), true)] : [], true, false),
-    );
-    using _timers = fakeTimers();
-    await screen.rerender(ui([answer(reply, false)], false, true));
-    const body = () =>
-      screen.container.querySelector(
-        '[data-timeline-row-id="entry-background-reply"] .chat-markdown',
-      );
-    await vi.waitFor(() => expect(body()).not.toBeNull());
-    await act(() => vi.advanceTimersByTimeAsync(16));
-    expect(body()!.textContent).toBe(reply.trimEnd());
-    expect(screen.container.querySelector("[data-streaming-presentation]")).toBeNull();
-  },
-);
-
-it("finishes presenting a turn whose real reply is followed by a settled blank one", async () => {
+it("shows a thought whole only while it is the newest, then as one line a click opens in place", async () => {
   const props = baseProps();
-  const runId = RunId.make("blank-run");
-  const prompt = message("Audit PRs", {}, "blank-prompt");
-  const step = work("blank-step", { runId, label: "Ran check", tone: "tool" });
-  const reply = (streaming: boolean) =>
-    message("Found two duplicate PRs.", { role: "assistant", runId, streaming }, "blank-real");
-  const ui = (entries: Entry[], isWorking: boolean) => (
-    <MessagesTimeline {...props} isWorking={isWorking} timelineEntries={entries} />
+  const runId = RunId.make("thought-turn");
+  const paragraph = (label: string) =>
+    `${label} ${"reads every call site before it changes one. ".repeat(8)}`;
+  const thought = work("thought", {
+    runId,
+    itemType: "reasoning",
+    tone: "thinking",
+    label: "Thinking",
+    detail: `${paragraph("First")}\n\n${paragraph("Second")}`,
+    toolLifecycleStatus: "completed",
+  });
+  const command = work("command", {
+    runId,
+    itemType: "command_execution",
+    tone: "tool",
+    label: "Command",
+    command: "echo next",
+    toolLifecycleStatus: "inProgress",
+  });
+  const ui = (entries: Entry[]) => (
+    <MessagesTimeline
+      {...props}
+      isWorking
+      latestRun={{ runId, status: "running", startedAt: CREATED_AT, completedAt: null }}
+      timelineEntries={[message("Start", { runId }, "thought-prompt"), ...entries]}
+    />
   );
-  await using screen = await render(ui([prompt], true));
-  await expect.element(screen.getByText("Audit PRs")).toBeVisible();
-  {
-    using _timers = fakeTimers();
-    await screen.rerender(ui([prompt, step, reply(true)], true));
-    await screen.rerender(
-      ui(
-        [prompt, step, reply(false), message(" ", { role: "assistant", runId }, "blank-empty")],
-        false,
-      ),
+  await using screen = await render(ui([thought]));
+  const windows = () => [
+    ...screen.container.querySelectorAll<HTMLElement>(".process-reasoning .timeline-window"),
+  ];
+  const settled = () =>
+    vi.waitFor(() =>
+      expect(
+        screen.container.querySelector(
+          "[data-window-animating], [data-timeline-motion-row][style*=height]",
+        ),
+      ).toBe(null),
     );
-    await act(() => vi.advanceTimersByTimeAsync(3000));
-  }
-  await expect.element(screen.getByRole("button", { name: /^Worked for/ })).toBeVisible();
-  expect(screen.container.textContent).toContain("Found two duplicate PRs.");
+  await vi.waitFor(() => expect(windows()).toHaveLength(2));
+  await settled();
+  const lineHeight = Number.parseFloat(getComputedStyle(windows()[0]!).lineHeight);
+  const height = (element: HTMLElement) => element.getBoundingClientRect().height;
+  expect(windows().map((element) => element.dataset.windowOpen)).toEqual(["false", "true"]);
+  expect(height(windows()[0]!)).toBeCloseTo(lineHeight, 0);
+  expect(height(windows()[1]!)).toBeGreaterThan(lineHeight * 1.5);
+
+  // Once the next entry arrives, the newest thought closes to its first line.
+  const [first, second] = windows() as [HTMLElement, HTMLElement];
+  await screen.rerender(ui([thought, command]));
+  await vi.waitFor(() => expect(second.dataset.windowOpen).toBe("false"), { timeout: 3000 });
+  await settled();
+  expect(height(second)).toBeCloseTo(lineHeight, 0);
+  const offset = () => second.getBoundingClientRect().top - first.getBoundingClientRect().top;
+  const closedOffset = offset();
+  await click(second);
+  await settled();
+  expect(second.dataset.windowOpen).toBe("true");
+  expect(height(second)).toBeGreaterThan(lineHeight * 1.5);
+  expect(offset()).toBeCloseTo(closedOffset, 0);
 });
 
 it("paces new assistant packets, drains after completion, and reveals all text for find", async () => {
@@ -1057,23 +1186,18 @@ it("paces new assistant packets, drains after completion, and reveals all text f
   await screen.rerender(ui(false, true));
   expect(body()!.textContent).toBe(source.trimEnd());
   expect(screen.container.textContent).not.toContain("echo later");
-  const group = screen.getByRole("button", { name: /^(Running command|Ran 1 command)$/ });
+  // Live, the header names the current step; finished, it sums the group up.
+  const group = screen.getByRole("button", { name: /^(Ran 1 command|Running command)$/ });
   await expect.element(group).toHaveAttribute("aria-expanded", "false");
   await act(() => vi.advanceTimersByTimeAsync(200));
   expect(screen.container.querySelector("[data-streaming-presentation]")).toBeNull();
   await screen.rerender(ui(true, true));
-  expect(group.element().querySelector(".live-tool-shine")?.textContent).toBe("Running command");
-  expect(group.element().textContent).not.toContain("Ran 1 command");
-  expect(screen.container.querySelector("[data-activity-preview]")?.textContent).toContain(
-    "echo later",
-  );
+  expect(screen.container.querySelector("[data-live-tail]")?.textContent).toContain("echo later");
   await group.click();
   await expect.element(group).toHaveAttribute("aria-expanded", "true");
   await screen.rerender(ui(true, true, false));
-  expect(group.element().querySelector(".live-tool-shine")?.textContent).toBe("Running command");
   await expect.element(group).toHaveAttribute("aria-expanded", "true");
   expect(screen.container.textContent).toContain("echo later");
-  expect(group.element().querySelector(".live-tool-shine")).not.toBeNull();
   await screen.rerender(ui(true, true, false, true));
   await expect.element(group).toHaveAttribute("aria-expanded", "false");
   expect(screen.container.textContent).not.toContain("echo later");
@@ -1101,7 +1225,6 @@ it("paces new assistant packets, drains after completion, and reveals all text f
   const thoughtGroup = screen.getByRole("button", { name: "Thinking", exact: true });
   await expect.element(thoughtGroup).toBeVisible();
   await expect.element(screen.getByText("The full latest thought remains visible.")).toBeVisible();
-  expect(thoughtGroup.element().querySelector(".live-tool-shine")).not.toBeNull();
   await screen.rerender(
     <MessagesTimeline
       {...props}
@@ -1130,9 +1253,11 @@ it("paces new assistant packets, drains after completion, and reveals all text f
       ]}
     />,
   );
-  const searchGroup = screen.getByRole("button", { name: "Searching", exact: true });
   await act(() => vi.advanceTimersByTimeAsync(1000));
-  await searchGroup.click();
+  const searchGroup = screen.container.querySelector<HTMLElement>(
+    '[data-timeline-row-kind="work-live"] button[aria-expanded]',
+  )!;
+  await click(searchGroup);
   await expect.element(screen.getByText("src/filter.ts", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("filterEntries", { exact: true })).toBeVisible();
   const drainingRun = RunId.make("draining-final-run");
