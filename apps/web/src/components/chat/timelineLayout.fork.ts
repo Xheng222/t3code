@@ -16,8 +16,8 @@ type Indicator = { element: SVGSVGElement; angle: number; target: number };
 type Slide = { id: string; height: number };
 type WindowFrame = { height: number; fade: number };
 /**
- * Rows that open or close together, sharing one height. A rolled run sits right under its group's
- * header and fills from the bottom, so it unrolls from the header and rolls back into it.
+ * Rows that open or close together, sharing one height. A run of rows arriving or leaving whole
+ * rolls: it fills from the bottom, so it unrolls from under the row above it and rolls back.
  */
 type Segment = { from: number; to: number; ids: string[]; rolled: boolean };
 type Region = {
@@ -62,6 +62,8 @@ export function createTimelineLayout({
   const measuredHeights = new Map<string, number>();
   const spaces = new Map<string, number>();
   const slides = new Map<HTMLElement, Slide & { offset: number }>();
+  // Disclosures opened since the last reconcile, already hidden, waiting to roll out.
+  const opened = new Set<HTMLElement>();
   const windows = new Map<HTMLElement, WindowFrame>();
   const settled = new Set<() => void>();
   const settleListeners = new Set<() => void>();
@@ -71,6 +73,9 @@ export function createTimelineLayout({
     string,
     { element: HTMLElement; cut: number; above: number; opening: boolean }
   >();
+  // Parts of rows a run taller than the view leaves out of its roll. They hold until cleanup, so
+  // a re-plan or a reversal continues from what shows.
+  const caps = new Map<string, number>();
   const controlled = new Set<string>();
   const indicators = new Map<SVGSVGElement, Indicator>();
   let display: readonly MessagesTimelineRow[] = [];
@@ -190,31 +195,43 @@ export function createTimelineLayout({
     row.element.style.overflow = "";
     row.element.style.maskImage = "";
   };
-  // A closing slide disclosure stays in place while the content after it moves up over it, and
-  // its container ends where it will after cleanup.
+  // A disclosure rolls: its hidden part goes up under what sits above it, and what follows moves
+  // up with it. Adjacent ones hide from the top, so they roll as one strip.
   const writeSlides = (
     changes: Iterable<readonly [HTMLElement, (Slide & { offset: number }) | null]>,
   ) => {
     const parents = new Set<HTMLElement>();
     for (const [root, slide] of changes) {
-      const offset = slide?.offset ?? 0;
-      const shown = (slide?.height ?? 0) - offset;
-      const feather = Math.max(0, Math.min(24, offset, shown));
-      root.style.maskImage =
-        offset > 0
-          ? `linear-gradient(to bottom, black ${shown - feather}px, transparent ${shown}px)`
-          : "";
-      if (slide && offset > 0) slides.set(root, slide);
-      else slides.delete(root);
+      if (slide && slide.offset > 0) slides.set(root, slide);
+      else {
+        slides.delete(root);
+        root.style.maskImage = "";
+      }
       if (root.parentElement) parents.add(root.parentElement);
     }
-    // Siblings move up by every closing slide before them, so several can close side by side.
     for (const parent of parents) {
+      const children = [...parent.children].filter((child) => child instanceof HTMLElement);
       let above = 0;
-      for (const child of parent.children) {
-        if (!(child instanceof HTMLElement)) continue;
-        child.style.transform = above > 0 ? `translateY(${-above}px)` : "";
-        above += slides.get(child)?.offset ?? 0;
+      for (let index = 0; index < children.length;) {
+        let hidden = 0;
+        let end = index;
+        for (; end < children.length && slides.has(children[end]!); end += 1)
+          hidden += slides.get(children[end]!)!.offset;
+        if (end === index) end += 1;
+        for (; index < end; index += 1) {
+          const child = children[index]!;
+          const slide = slides.get(child);
+          const own = slide ? Math.min(slide.height, hidden) : 0;
+          hidden -= own;
+          above += own;
+          child.style.transform = above > 0 ? `translateY(${-above}px)` : "";
+          if (!slide) continue;
+          const feather = Math.max(0, Math.min(24, own, slide.height - own));
+          child.style.maskImage =
+            own > 0
+              ? `linear-gradient(to bottom, transparent ${own}px, black ${own + feather}px)`
+              : "";
+        }
       }
       parent.style.clipPath = above > 0 ? `inset(0 0 ${above}px)` : "";
     }
@@ -294,6 +311,7 @@ export function createTimelineLayout({
       if (element.getBoundingClientRect().top + above < (top + bottom) / 2) skippedOpening += above;
     }
     clearTrims();
+    caps.clear();
     for (const { row } of rows) releaseRow(row);
     const measured = rows.map(({ id, row }) => ({
       id,
@@ -367,13 +385,17 @@ export function createTimelineLayout({
     if (t < 1) frame = requestAnimationFrame(paint);
     else finish();
   };
-  // A disclosure closing as another opens can leave its row's height as it was; it still slides.
+  // A disclosure closing as another opens, or before its row grew, can leave its row's height as
+  // it was; it still rolls.
   const startsSlide = (id: string) => {
     const content = mounted.get(id)?.content;
     if (!content) return false;
-    for (const root of content.querySelectorAll<HTMLElement>("[data-motion-slide]")) {
+    for (const root of opened) if (content.contains(root)) return true;
+    for (const root of content.querySelectorAll<HTMLElement>("[data-motion-closing]")) {
       const outer = root.closest("[data-motion-closing-body]");
-      if (!slides.has(root) && !(outer && content.contains(outer))) return true;
+      if (outer && content.contains(outer)) continue;
+      const rolling = region?.slides.get(root);
+      if (!slides.has(root) || (rolling !== undefined && rolling.to < rolling.from)) return true;
     }
     return false;
   };
@@ -420,6 +442,7 @@ export function createTimelineLayout({
       if (end < (heights.get(id) ?? 0) - 1) trim.opening = false;
       else target.set(id, Math.max(0, end));
     }
+    for (const [id, cut] of caps) natural.set(id, Math.max(0, (natural.get(id) ?? 0) - cut));
     if (!initialized || !animate()) {
       for (const [id, height] of target) heights.set(id, height);
       initialized = true;
@@ -443,6 +466,7 @@ export function createTimelineLayout({
       if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
       region = null;
+      caps.clear();
       for (const id of preparing) writeHeight(id, before.get(id) ?? 0);
       onPins(new Set([...mounted.keys(), ...preparing]));
       publishAnimating();
@@ -487,11 +511,15 @@ export function createTimelineLayout({
     // Keep closing content stationary and transfer its trailing space back to the header at cleanup.
     // A row whose own content shrank shows it at once and closes the space it left under the clip.
     const closing = keys.some((id) => exits.has(id));
+    const rolling = (id: string) =>
+      region?.segments.some((segment) => segment.rolled && segment.ids.includes(id)) === true;
     for (const [index, item] of regionRows.entries()) {
       const { id } = item;
       if (exits.has(id) || !previous.has(id)) continue;
       const from = previousContentHeight(id);
       const to = target.get(id) ?? 0;
+      // A row arriving whole rolls, even as others leave, and keeps rolling until it shows whole.
+      if ((from < 1 || rolling(id)) && to >= 1 && Math.abs(to - from) >= 1) continue;
       // A row keeping its height only moves, so the rows opening around it keep their own pace.
       if (!closing && Math.abs(to - from) < 1) {
         survivors.set(id, { from, to, heldTo: to });
@@ -516,20 +544,22 @@ export function createTimelineLayout({
     for (const id of keys) {
       const content = mounted.get(id)?.content;
       if (!content || exits.has(id)) continue;
-      for (const root of content.querySelectorAll<HTMLElement>("[data-motion-slide]")) {
+      for (const root of content.querySelectorAll<HTMLElement>("[data-motion-closing]")) {
         const outer = root.closest("[data-motion-closing-body]");
         if (outer && content.contains(outer)) continue;
         const height = root.offsetHeight;
         regionSlides.set(root, { id, height, from: slides.get(root)?.offset ?? 0, to: height });
       }
     }
+    // Opened disclosures, and closing ones opened again, roll out from where they show.
     const staleSlides: HTMLElement[] = [];
-    for (const [root, { id, height, offset }] of slides) {
+    for (const [root, { id, offset }] of slides) {
       if (regionSlides.has(root)) continue;
       if (root.isConnected && keys.includes(id))
-        regionSlides.set(root, { id, height, from: offset, to: 0 });
+        regionSlides.set(root, { id, height: root.offsetHeight, from: offset, to: 0 });
       else staleSlides.push(root);
     }
+    opened.clear();
     writeSlides(staleSlides.map((root) => [root, null] as const));
     // A toggled window moves from where it shows now to where its state rests, on this clock.
     const regionWindows = new Map<HTMLElement, { from: WindowFrame; to: WindowFrame }>();
@@ -544,11 +574,11 @@ export function createTimelineLayout({
     }
     // Adjacent rows opening, or closing, share one height. A survivor or a change of direction
     // starts another run, so arrivals never spend the height of departures or of rows between.
-    // Group entries arriving or leaving whole right under their header roll, as a run of their own.
+    // Rows arriving or leaving whole roll, as a run of their own.
     const segments: Segment[] = [];
     const segmentOf = new Map<string, number>();
     let direction: "open" | "close" | null = null;
-    for (const [index, item] of regionRows.entries()) {
+    for (const item of regionRows) {
       const { id } = item;
       if (survivors.has(id)) {
         direction = null;
@@ -557,20 +587,8 @@ export function createTimelineLayout({
       const start = previousContentHeight(id);
       const end = target.get(id) ?? 0;
       const next = end >= start ? "open" : "close";
-      const above = display[changed[0]! + index - 1];
       const current = segments.at(-1);
-      const whole =
-        start < 1 ||
-        end < 1 ||
-        region?.segments.some((segment) => segment.rolled && segment.ids.includes(id));
-      const rolls =
-        item.kind === "work" &&
-        item.groupId !== undefined &&
-        whole === true &&
-        ((above?.kind === "work-live" || above?.kind === "work-toggle") &&
-        above.groupId === item.groupId
-          ? true
-          : next === direction && current?.rolled === true);
+      const rolls = start < 1 || end < 1 || rolling(id);
       if (next !== direction || rolls !== current?.rolled)
         segments.push({ from: 0, to: 0, ids: [], rolled: rolls });
       direction = next;
@@ -579,6 +597,23 @@ export function createTimelineLayout({
       segment.to += end;
       segment.ids.push(id);
       segmentOf.set(id, segments.length - 1);
+    }
+    // A run taller than the view rolls only its first screen; the rest arrives, or leaves, at
+    // once, out of view.
+    const screen = viewport?.scrollNode.clientHeight ?? Infinity;
+    for (const segment of segments) {
+      let cut = Math.max(segment.from, segment.to) - screen;
+      if (!segment.rolled || cut < 1) continue;
+      if (segment.to > segment.from) segment.to -= cut;
+      else segment.from -= cut;
+      for (const id of segment.ids.toReversed()) {
+        const height = (natural.get(id) ?? 0) + (caps.get(id) ?? 0);
+        const own = Math.min(height, cut);
+        natural.set(id, height - own);
+        if (own > 0) caps.set(id, own);
+        else caps.delete(id);
+        cut -= own;
+      }
     }
     const collapsed = new Map(
       keys.map((id) => {
@@ -647,6 +682,11 @@ export function createTimelineLayout({
       if (cut < 1) return;
       survivor.from = Math.max(survivor.to, survivor.from - cut);
       job.natural.set(id, Math.max(0, (job.natural.get(id) ?? current) - cut));
+      const slide = element.parentElement && job.slides.get(element.parentElement);
+      if (slide && slide.to > slide.from) {
+        slide.to = Math.max(0, slide.to - cut);
+        slide.height -= cut;
+      }
       job.duration = durationOf(job);
       if (skipAbove < current) shift(element, skipAbove);
       trims.set(id, { element, cut, above: skipAbove, opening: false });
@@ -670,6 +710,12 @@ export function createTimelineLayout({
       job.natural.set(id, natural - cut);
       const segment = job.segments[job.segmentOf.get(id) ?? -1];
       if (segment) segment.to -= cut;
+      // Its disclosure rolls out only the part that ends in view.
+      const slide = element.parentElement && job.slides.get(element.parentElement);
+      if (slide && slide.to < slide.from) {
+        slide.from = Math.max(0, slide.from - cut);
+        slide.height -= cut;
+      }
       job.duration = durationOf(job);
       shift(element, skipAbove);
       trims.set(id, { element, cut, above: skipAbove, opening: true });
@@ -686,6 +732,18 @@ export function createTimelineLayout({
       writeWindow(element, { height: element.getBoundingClientRect().height, fade });
       capture(id);
       // The held window keeps its row from resizing, so nothing else reports the change.
+      layoutChanged();
+    },
+    /** Hides a just-opened disclosure of row `id` before it paints, so it rolls out. */
+    openDisclosure(id: string, root: HTMLElement) {
+      if (!initialized || !animate() || !mounted.has(id)) return;
+      if (!slides.has(root)) {
+        const height = root.offsetHeight;
+        if (height < 1) return;
+        writeSlides([[root, { id, height, offset: height }]]);
+      }
+      opened.add(root);
+      capture(id);
       layoutChanged();
     },
     registerIndicator(element: SVGSVGElement) {
@@ -722,6 +780,7 @@ export function createTimelineLayout({
         spaces.clear();
         clearSlides();
         clearTrims();
+        caps.clear();
         controlled.clear();
         settleIndicators();
         indicatorDirty = false;

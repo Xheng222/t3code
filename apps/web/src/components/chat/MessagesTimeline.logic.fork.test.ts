@@ -2,9 +2,6 @@ import {
   CheckpointRef,
   MessageId,
   NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -25,6 +22,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveMessagesTimelineRows,
   deriveMessagesTimelineRowsWithState,
+  type MessagesTimelineRow,
   type MessagesTimelineRowsInput,
 } from "./MessagesTimeline.logic";
 import {
@@ -35,13 +33,19 @@ import {
   reasoningParagraphs,
 } from "./MessagesTimeline.logic.fork";
 import { mSource } from "gt-react";
+import {
+  deriveProcessGroupRows,
+  LIVE_TAIL_ENTRIES,
+  withLiveTail,
+} from "./activityPresentation.fork";
 
 const withProcessRows = (input: MessagesTimelineRowsInput): MessagesTimelineRowsInput => ({
   ...input,
   processRows: processRowHooks,
 });
+// Unpaced, as when activity shows at once: a collapsed live group's tail ends at its latest entry.
 const deriveProcessRows = (input: MessagesTimelineRowsInput) =>
-  deriveMessagesTimelineRows(withProcessRows(input));
+  withLiveTail(deriveMessagesTimelineRows(withProcessRows(input)));
 
 type WorkTimelineEntry = Extract<TimelineEntry, { kind: "work" }>;
 const TURN_ID = RunId.make("turn-1");
@@ -123,6 +127,47 @@ describe("reasoning paragraphs", () => {
       summary: "Thought (×2)",
     });
     expect(processAnswerPreview([thought])).toBe("The key changes on every run.");
+  });
+
+  it("lists each thought of a live entry in the tail, where only the newest shows whole", () => {
+    const runId = RunId.make("thought-tail-run");
+    const at = "2026-01-01T00:00:01Z";
+    const rows = deriveProcessRows({
+      timelineEntries: [
+        {
+          kind: "work",
+          id: "thought",
+          createdAt: at,
+          entry: {
+            id: "thought",
+            createdAt: at,
+            runId,
+            label: "Thinking",
+            tone: "thinking",
+            itemType: "reasoning",
+            // One thought more than the tail shows.
+            detail: Array.from(
+              { length: LIVE_TAIL_ENTRIES + 1 },
+              (_, part) => `Thought ${part}.`,
+            ).join("\n\n"),
+            toolLifecycleStatus: "inProgress",
+          },
+        },
+      ],
+      isWorking: true,
+      runningRunId: runId,
+      activeTurnStartedAt: at,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const tail = rows.filter((row) => row.kind === "work");
+    expect(tail.map((row) => row.kind === "work" && [row.id, row.thoughtPart, row.newest])).toEqual(
+      Array.from({ length: LIVE_TAIL_ENTRIES }, (_, index) => {
+        const part = index + 1;
+        const newest = part === LIVE_TAIL_ENTRIES ? true : undefined;
+        return [`work-group:thought:entry:thought#${part}`, part, newest];
+      }),
+    );
   });
 });
 
@@ -466,7 +511,7 @@ describe("deriveMessagesTimelineRows", () => {
     });
     expect(
       rows.flatMap((row) => (row.kind === "work" ? row.groupedEntries.map(({ id }) => id) : [])),
-    ).toEqual(["running-command"]);
+    ).toEqual(["old-thought", "new-thought", "running-command"]);
   });
 
   it("keeps the latest status in the current process group even when an earlier tool is running", () => {
@@ -491,7 +536,7 @@ describe("deriveMessagesTimelineRows", () => {
       }),
     ]);
 
-    expect(rows.map((row) => row.kind)).toEqual(["working", "work-live", "work"]);
+    expect(rows.map((row) => row.kind)).toEqual(["working", "work-live", "work", "work", "work"]);
     expect(rows.find((row) => row.kind === "work-live")).toMatchObject({
       entry: { id: "completed-command" },
       active: false,
@@ -1173,9 +1218,9 @@ describe("long active tool groups", () => {
       );
       expect(live?.groupId).toBe("work-group:work-entry-0");
       const details = rows.filter((row) => row.kind === "work");
-      expect(details).toHaveLength(expanded ? timelineEntries.length : 1);
+      const shown = expanded ? timelineEntries : timelineEntries.slice(-LIVE_TAIL_ENTRIES);
       expect(details.flatMap((row) => row.groupedEntries.map(({ id }) => id))).toEqual(
-        expanded ? timelineEntries.map(({ entry }) => entry.id) : ["work-999"],
+        shown.map(({ entry }) => entry.id),
       );
       expect(details.every((row) => row.groupedEntries.length === 1)).toBe(true);
     },
@@ -1183,7 +1228,7 @@ describe("long active tool groups", () => {
 });
 
 describe("process group details", () => {
-  it("keeps a group's viewed images below it and opens each entry's image among them", () => {
+  it("shows viewed images only in their entries, each opening among the group's", () => {
     const entries = ["first.png", "second.png"].map((name, index) =>
       turnWork(`read-${name}`, index + 1, {
         itemType: "dynamic_tool",
@@ -1193,102 +1238,18 @@ describe("process group details", () => {
       }),
     );
     const paths = ["/repo/first.png", "/repo/second.png"];
-    const images = paths.map((path) => ({ path, pending: false }));
+    const strip = (rows: MessagesTimelineRow[]) =>
+      deriveProcessGroupRows(rows, null, null).some((row) => row.kind === "viewed-images");
     const collapsed = runningTurnRows(entries);
     const live = collapsed.find((row) => row.kind === "work-live");
     if (live?.kind !== "work-live") throw new Error("Expected the live group");
-    expect(collapsed.find((row) => row.kind === "viewed-images")).toMatchObject({ images });
+    expect(strip(collapsed)).toBe(false);
 
     const expanded = runningTurnRows(entries, { expandedWorkGroupIds: new Set([live.groupId]) });
     expect(
       expanded.flatMap((row) => (row.kind === "work" ? [row.groupViewedImagePaths] : [])),
     ).toEqual([paths, paths]);
-    expect(expanded.at(-1)).toMatchObject({ kind: "viewed-images", images });
-  });
-
-  it("names the running children on the run's subagent row while the run waits on them", () => {
-    const runId = RunId.make("parent-run");
-    const threadId = ThreadId.make("parent-thread");
-    const at = (second: number) =>
-      DateTime.makeUnsafe(`2026-10-06T10:00:${String(second).padStart(2, "0")}Z`);
-    const base = (id: string, second: number) => ({
-      id: TurnItemId.make(id),
-      threadId,
-      runId,
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: ProviderTurnId.make("parent-provider-turn"),
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: second,
-      title: null,
-      startedAt: at(second),
-      completedAt: at(second),
-      updatedAt: at(second),
-    });
-    const child = (id: string, second: number): OrchestrationV2TurnItem => ({
-      ...base(id, second),
-      status: "running",
-      completedAt: null,
-      type: "subagent",
-      subagentId: NodeId.make(id),
-      origin: "provider_native",
-      driver: ProviderDriverKind.make("opencode"),
-      providerInstanceId: ProviderInstanceId.make("opencode"),
-      childThreadId: null,
-      prompt: `Read ${id}`,
-      result: null,
-    });
-    const subagentRow = (later: ReadonlyArray<OrchestrationV2TurnItem>) =>
-      deriveProcessRows({
-        timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
-          visibleTurnItems: (
-            [
-              {
-                ...base("user", 0),
-                status: "completed",
-                type: "user_message",
-                messageId: MessageId.make("user"),
-                createdBy: "user",
-                creationSource: "web",
-                inputIntent: "turn_start",
-                text: "Research these in parallel",
-                attachments: [],
-              },
-              child("a", 1),
-              { ...child("b", 2), status: "completed", completedAt: at(2) },
-              child("c", 3),
-              ...later,
-            ] satisfies OrchestrationV2TurnItem[]
-          ).map((item) => ({
-            position: item.ordinal,
-            visibility: "local" as const,
-            sourceThreadId: threadId,
-            sourceItemId: item.id,
-            item,
-          })),
-          optimisticMessages: [],
-        }),
-        latestRun: {
-          runId,
-          status: "running",
-          startedAt: DateTime.formatIso(at(0)),
-          completedAt: null,
-        },
-        isWorking: true,
-        activeTurnStartedAt: DateTime.formatIso(at(0)),
-        turnDiffSummaries: [],
-        supportsConversationRollback: false,
-      }).findLast((row) => row.kind === "event");
-    expect(subagentRow([])).toMatchObject({ waitingLabel: "Waiting on 2 subagents" });
-    const command: OrchestrationV2TurnItem = {
-      ...base("command", 4),
-      status: "running",
-      completedAt: null,
-      type: "command_execution",
-      input: "sleep 5",
-    };
-    expect(subagentRow([command])).not.toHaveProperty("waitingLabel");
+    expect(strip(expanded)).toBe(false);
   });
 });
 

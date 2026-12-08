@@ -1,8 +1,12 @@
 import { msg, select } from "gt-react";
 import { useLayoutEffect, useEffectEvent, useRef, useState } from "react";
 import { workEntryIsActiveTurnActivity, type MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { workGroupEntryRows } from "./MessagesTimeline.logic.fork";
+import type { WorkLogEntry } from "../../session-logic";
 
 const MIN_ACTIVITY_DURATION_MS = 600;
+/** Entries a collapsed live group shows, ending at its paced entry. */
+export const LIVE_TAIL_ENTRIES = 6;
 const WAITING_VERBS = [
   "cogitating",
   "pondering",
@@ -63,7 +67,7 @@ export function waitingResponseLabel(verb: string) {
   )}`;
 }
 
-export function usePacedActivity<T>({
+function usePacedActivity<T>({
   identity,
   items,
   getId,
@@ -140,9 +144,7 @@ export function usePacedActivityRows(
   immediate: boolean,
   paused: boolean,
 ) {
-  const index = rows.findIndex((row) => row.kind === "work-live");
-  const row = rows[index];
-  const group = row?.kind === "work-live" ? row : undefined;
+  const group = rows.find((row) => row.kind === "work-live");
   const entry = usePacedActivity({
     identity: `${identity}\0${group?.groupId ?? ""}`,
     items: group?.groupedEntries ?? [],
@@ -152,10 +154,46 @@ export function usePacedActivityRows(
     immediate: immediate || !group || group.expanded,
     paused,
   });
-  if (!group || !entry || entry.id === group.entry.id) return rows;
-  const next = rows.slice();
-  next[index] = { ...group, entry, active: workEntryIsActiveTurnActivity(entry) };
-  return next;
+  return withLiveTail(rows, entry);
+}
+
+/**
+ * Points the live group at `entry`, its paced entry. Collapsed, it lists the last entries up to
+ * that one under its header; expanded, its rows already list them all. Only the turn's last
+ * process group keeps its window, so any later process group closes the earlier one's.
+ */
+export function withLiveTail(rows: MessagesTimelineRow[], entry?: WorkLogEntry) {
+  const last = rows.findLastIndex((row) => row.kind === "work-live" || row.kind === "work-toggle");
+  const index = rows.findIndex((row) => row.kind === "work-live");
+  const group = rows[index];
+  if (group?.kind !== "work-live") return rows;
+  const superseded = index < last;
+  const shown = superseded ? group.entry : (entry ?? group.entry);
+  const header = { ...group, entry: shown, active: workEntryIsActiveTurnActivity(shown) };
+  if (group.expanded || superseded) {
+    if (shown.id === group.entry.id) return rows;
+    return rows.toSpliced(index, 1, header);
+  }
+  const end = group.groupedEntries.findIndex((item) => item.id === shown.id) + 1;
+  // Each entry gives at least one row, so the last entries give the last rows.
+  const tail = workGroupEntryRows(
+    group.groupId,
+    group.groupedEntries,
+    false,
+    group.groupedEntries.slice(Math.max(0, end - LIVE_TAIL_ENTRIES), end),
+    true,
+  )
+    .slice(-LIVE_TAIL_ENTRIES)
+    .map((row, position, all) => ({
+      ...row,
+      continuesWorkLog: position < all.length - 1 || group.continuesWorkLog === true,
+    }));
+  return rows.toSpliced(
+    index,
+    1,
+    { ...header, continuesWorkLog: tail.length > 0 || group.continuesWorkLog === true },
+    ...tail,
+  );
 }
 
 type WaitingActivity = { verb: string; createdAt: string | null } | null;
@@ -180,25 +218,12 @@ export function deriveProcessGroupRows(
       continue;
     }
     if (row.kind === "work-live" || row.kind === "work-toggle") {
-      const preview = rows[index + 1];
-      const inline =
-        row.kind === "work-live" &&
-        !row.expanded &&
-        preview?.kind === "work" &&
-        preview.groupId === row.groupId;
-      result.push({
-        ...row,
-        id: `process:${boundary}`,
-        continuesWorkLog: (inline ? preview.continuesWorkLog : row.continuesWorkLog) === true,
-      });
-      if (inline) index += 1;
-      boundary = row.groupId;
-    } else if (row.kind === "event" && row.projectedItem.item.type === "subagent") {
       result.push({ ...row, id: `process:${boundary}` });
-      boundary = row.id;
-    } else {
+      boundary = row.groupId;
+    } else if (row.kind !== "viewed-images") {
+      // A viewed image shows in its entry, not in a strip under the group.
       result.push(row);
-      if (row.kind !== "viewed-images" && !(row.kind === "work" && row.groupId)) boundary = row.id;
+      if (!(row.kind === "work" && row.groupId)) boundary = row.id;
     }
   }
   const tail = result.at(-1);
