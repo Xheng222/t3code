@@ -2,6 +2,7 @@ import { mSource, msg, part, plural, select } from "gt-react";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import {
   commandlessCommandLabel,
+  latestRunningWork,
   liveActivityToolStatus,
   liveThoughtLine,
   normalizeCompactToolLabel,
@@ -42,7 +43,10 @@ export type WorkWaitingRow = {
 };
 
 type WorkTimelineEntry = Extract<TimelineEntry, { kind: "work" }>;
-type GroupInput = { readonly expandedWorkGroupIds?: ReadonlySet<string> | undefined };
+type GroupInput = {
+  readonly expandedWorkGroupIds?: ReadonlySet<string> | undefined;
+  readonly locale?: string | undefined;
+};
 
 function moreLabel(path: string, count: number, resolve: MessageResolver) {
   return resolve(
@@ -93,9 +97,11 @@ export function processEntryLabel(
   const description = item?.type === "command_execution" ? item.description?.trim() : undefined;
   if (description) return description;
   if (entry.command?.trim()) return commandDisplayText(entry.command);
+  const status = liveActivityToolStatus(entry.toolLifecycleStatus, false);
+  // A failed call reads like a finished one.
   const commandless = commandlessCommandLabel(
     entry,
-    liveActivityToolStatus(entry.toolLifecycleStatus, false),
+    status === "failed" ? "completed" : status,
     resolve,
   );
   if (commandless) return commandless;
@@ -130,6 +136,29 @@ export function processEntryLabel(
   }
   const heading = normalizeCompactToolLabel(entry.toolTitle || entry.label);
   return `${heading.charAt(0).toUpperCase()}${heading.slice(1)}`;
+}
+
+/** Whether the agent is still writing a call, so its entry could only show a stand-in. */
+export function workEntryIsPlaceholder(entry: WorkLogEntry): boolean {
+  const item = entry.structuredPayload;
+  if (entry.toolLifecycleStatus !== "inProgress" || item?.title !== null) return false;
+  switch (item.type) {
+    case "command_execution":
+      return item.input === "";
+    case "file_change":
+      return item.fileName === "file";
+    case "dynamic_tool": {
+      const action = toolGroupAction(entry);
+      return (
+        (action === "read" || action === "file-search" || action === "code-search") &&
+        typeof item.input === "object" &&
+        item.input !== null &&
+        Object.keys(item.input).length === 0
+      );
+    }
+    default:
+      return false;
+  }
 }
 
 type ProcessActivity = {
@@ -255,31 +284,83 @@ export function processAnswerPreview(entries: ReadonlyArray<TimelineEntry>): str
   return null;
 }
 
-/** Expanded groups list one row per entry; a collapsed live group previews its current entry. */
-function workGroupEntryRows(
-  groupId: string,
-  groupedEntries: WorkLogEntry[],
-  expanded: boolean,
-  currentEntry?: WorkLogEntry,
-): Extract<MessagesTimelineRow, { kind: "work" }>[] {
-  const shown = expanded ? groupedEntries : currentEntry ? [currentEntry] : [];
-  // An entry's image opens as a gallery of the whole group's viewed images.
-  const viewedImagePaths = workEntriesViewedImagePaths(groupedEntries);
-  return shown.map((entry, index) => ({
-    kind: "work",
-    id: expanded ? `${groupId}:entry:${entry.id}` : `${groupId}:preview`,
-    createdAt: entry.createdAt,
-    groupedEntries: [entry],
-    isExpandedToolGroup: expanded,
-    groupId,
-    groupTail: index === shown.length - 1,
-    ...(viewedImagePaths.length > 1 && workEntryViewedImagePath(entry) !== null
-      ? { groupViewedImagePaths: viewedImagePaths }
-      : {}),
-  }));
+/** A group's header text: a lone non-tool entry's own label, or a summary of what it did. */
+function workGroupSummary(
+  entries: ReadonlyArray<WorkLogEntry>,
+  resolve: MessageResolver,
+  locale: string | undefined,
+) {
+  const single = entries.length === 1 ? entries[0] : undefined;
+  return single !== undefined && single.itemType !== "reasoning" && !workLogEntryIsToolLike(single)
+    ? single.label
+    : summarizeToolGroup(presentedWorkEntries(entries), resolve, locale).summary;
 }
 
-/** The live group keeps its header after a failure and shows the latest entry's status. */
+/**
+ * Rows for `shown` entries of a group, one per entry and one per thought of a reasoning entry,
+ * under the same id in every state. In a `live` group, the last row is the newest.
+ */
+export function workGroupEntryRows(
+  groupId: string,
+  groupedEntries: ReadonlyArray<WorkLogEntry>,
+  expanded: boolean,
+  shown: ReadonlyArray<WorkLogEntry> = expanded ? groupedEntries : [],
+  live = false,
+): Extract<MessagesTimelineRow, { kind: "work" }>[] {
+  // An entry's image opens as a gallery of the whole group's viewed images.
+  const viewedImagePaths = workEntriesViewedImagePaths(groupedEntries);
+  const rows = shown.flatMap((entry) => {
+    const id = `${groupId}:entry:${entry.id}`;
+    const row = {
+      kind: "work" as const,
+      id,
+      createdAt: entry.createdAt,
+      groupedEntries: [entry],
+      isExpandedToolGroup: expanded,
+      groupId,
+      ...(viewedImagePaths.length > 1 && workEntryViewedImagePath(entry) !== null
+        ? { groupViewedImagePaths: viewedImagePaths }
+        : {}),
+    };
+    if (entry.itemType !== "reasoning") return [row];
+    const parts = Math.max(1, reasoningParagraphs(entry.detail ?? "").length);
+    return Array.from({ length: parts }, (_, part) => ({
+      ...row,
+      // `#` stays out of entry ids, so no other entry's row takes this id.
+      id: part === 0 ? id : `${id}#${part}`,
+      thoughtPart: part,
+    }));
+  });
+  return rows.map((row, index) => {
+    const tail = index === rows.length - 1;
+    return { ...row, groupTail: tail, ...(live && tail ? { newest: true as const } : {}) };
+  });
+}
+
+/**
+ * The step a live group's header names: the newest one running, where a lookup beside another
+ * running tool gives way, else the one that ended last. A command completion reports on an
+ * earlier step, so it is named only when the group holds nothing else.
+ */
+export function currentStep(entries: ReadonlyArray<WorkLogEntry>): WorkLogEntry | undefined {
+  const running = latestRunningWork(entries, (entry) =>
+    entry.itemType !== "notification" && workEntryIsActiveTurnActivity(entry) ? entry : null,
+  );
+  if (running) return running;
+  let last: WorkLogEntry | undefined;
+  let lastEndedAt = 0;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]!;
+    if (entry.itemType === "notification") continue;
+    const endedAt = entry.projectedItem?.item.completedAt?.epochMilliseconds ?? 0;
+    if (last !== undefined && endedAt <= lastEndedAt) continue;
+    last = entry;
+    lastEndedAt = endedAt;
+  }
+  return last ?? entries.at(-1);
+}
+
+/** A collapsed live group's tail rows come after pacing, which decides where the tail ends. */
 function liveRows(
   anchor: WorkTimelineEntry,
   entries: ReadonlyArray<WorkTimelineEntry>,
@@ -287,9 +368,7 @@ function liveRows(
 ) {
   const groupId = workGroupId(anchor.id);
   const groupedEntries = entries.map((entry) => entry.entry);
-  // A command completion reports on an earlier step, which the header keeps naming.
-  const entry =
-    groupedEntries.findLast((item) => item.itemType !== "notification") ?? groupedEntries.at(-1)!;
+  const entry = currentStep(groupedEntries)!;
   const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
   const active = workEntryIsActiveTurnActivity(entry);
   return {
@@ -304,7 +383,7 @@ function liveRows(
         expanded,
         active,
       },
-      ...workGroupEntryRows(groupId, groupedEntries, expanded, entry),
+      ...workGroupEntryRows(groupId, groupedEntries, expanded, undefined, true),
       ...viewedImagesRows(groupId, anchor.createdAt, groupedEntries),
     ],
     active,
@@ -321,7 +400,6 @@ function groupRows(
   const groupId = workGroupId(anchor.id);
   const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
   const latestToolEntry = entries.findLast(workLogEntryIsToolLike);
-  const singleEntry = entries.length === 1 ? (entries[0] ?? null) : null;
   const presentedEntries = presentedWorkEntries(entries);
   return [
     {
@@ -333,12 +411,7 @@ function groupRows(
       groupId,
       hiddenCount: presentedEntries.length,
       expanded,
-      summary:
-        singleEntry !== null &&
-        singleEntry.itemType !== "reasoning" &&
-        !workLogEntryIsToolLike(singleEntry)
-          ? singleEntry.label
-          : summarizeToolGroup(presentedEntries, resolve).summary,
+      summary: workGroupSummary(entries, resolve, input.locale),
       summaryKind: toolGroupSummaryKind(entries),
       hasFailure:
         latestToolEntry !== undefined && workEntryDisplayIndicatesToolFailure(latestToolEntry),

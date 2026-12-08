@@ -1,15 +1,13 @@
 import { cn } from "~/lib/utils";
 import { WorkLogBlock } from "./WorkLog";
-import { use } from "react";
-import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
-import { V2SubagentGroup } from "./TimelineV2EventRow.fork";
+import type { TimelineRow } from "./timelineRowContext";
 import {
   ProcessGroupTimelineRow,
   WorkGroupSection,
   WorkingTimelineRow,
 } from "./TimelineWorkGroupRows.fork";
 
-/** Process groups and their entries, the turn status, and subagent groups. */
+/** Process groups and their entries, and the turn status. */
 export function isForkTimelineRow(row: TimelineRow): boolean {
   switch (row.kind) {
     case "work":
@@ -18,8 +16,6 @@ export function isForkTimelineRow(row: TimelineRow): boolean {
     case "work-waiting":
     case "working":
       return true;
-    case "event":
-      return row.projectedItem.item.type === "subagent";
     default:
       return false;
   }
@@ -47,7 +43,9 @@ function ForkTimelineRowContent({ row }: { row: TimelineRow }) {
     case "work-toggle":
     case "work-waiting":
       return <ProcessGroupTimelineRow row={row} />;
-    case "work":
+    case "work": {
+      // Only a collapsed live group lists entries without being expanded: its tail.
+      const live = row.groupId !== undefined && !row.isExpandedToolGroup;
       return (
         <WorkLogBlock
           continues={row.continuesWorkLog}
@@ -58,6 +56,7 @@ function ForkTimelineRowContent({ row }: { row: TimelineRow }) {
               row.groupId && "ml-2 border-l border-border/60 pl-2",
               row.groupTail && "pb-2",
             )}
+            data-live-tail={live ? "" : undefined}
           >
             <WorkGroupSection
               anchorKey={row.id}
@@ -65,15 +64,16 @@ function ForkTimelineRowContent({ row }: { row: TimelineRow }) {
               groupId={row.groupId}
               displayLabel={row.displayLabel}
               viewedImagePaths={row.groupViewedImagePaths}
+              live={live}
+              thoughtPart={row.thoughtPart}
+              newest={row.newest === true}
             />
           </div>
         </WorkLogBlock>
       );
+    }
     case "working":
       return <WorkingTimelineRow row={row} />;
-    case "event":
-      // A forked thread shares its parent's row ids; its groups keep their own disclosure.
-      return <V2SubagentGroup key={`${use(TimelineRowCtx).routeThreadKey}:${row.id}`} row={row} />;
     default:
       return null;
   }

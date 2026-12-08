@@ -15,7 +15,10 @@ async function mountLayout(
   },
 ) {
   const screen = cleanup.use(
-    await render(<div data-testid="viewport" style={options.viewportStyle} />, { router: false }),
+    // Sized like the timeline's scroll node, whose height bounds how much of a run rolls.
+    await render(<div data-testid="viewport" style={options.viewportStyle ?? { height: 2000 }} />, {
+      router: false,
+    }),
   );
   cleanup.use(stubGlobal("ResizeObserver", undefined));
   cleanup.use(fakeTimers());
@@ -248,6 +251,88 @@ it("closes a shrinking row's trailing space, and unrolls a group's entry from it
   expect(entry.content.style.translate).toBe("");
 });
 
+it("rolls out only the first screen of a run taller than the view", async () => {
+  let rows: MessagesTimelineRow[] = [{ kind: "working", id: "header", createdAt: null }];
+  await using cleanup = new AsyncDisposableStack();
+  const { motion, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => rows,
+    viewportStyle: { height: 200, overflow: "auto" },
+  });
+  sizes.set("header", 40);
+  const header = makeRow(40);
+  cleanup.defer(motion.register("header", header.element, header.content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  const long = makeRow(600);
+  await act(() => {
+    cleanup.defer(motion.register("long", long.element, long.content));
+    rows = [...rows, { kind: "working", id: "long", createdAt: null }];
+    motion.setRows(rows, rows, new Set(), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  const shown = long.element.offsetHeight;
+  expect(shown).toBeGreaterThan(0);
+  expect(shown).toBeLessThan(200);
+  expect(long.content.style.translate).toBe(`0px ${shown - 200}px`);
+  // Measurements elsewhere leave the roll on its course.
+  for (let frame = 0; frame < 4; frame += 1) {
+    await act(() => motion.setRows(rows, rows, new Set(), false));
+    await act(() => vi.advanceTimersByTimeAsync(16));
+  }
+  const opened = long.element.offsetHeight;
+  expect(opened).toBeGreaterThan(shown + 20);
+  expect(long.content.style.translate).toBe(`0px ${opened - 200}px`);
+  // Reversed, it rolls back from what shows.
+  await act(() => motion.setRows(rows, rows.slice(0, 1), new Set(["long"]), false));
+  await act(() => vi.advanceTimersByTimeAsync(30));
+  const closing = long.element.offsetHeight;
+  expect(closing).toBeGreaterThan(0);
+  expect(closing).toBeLessThan(opened);
+  expect(long.content.style.translate).toBe(`0px ${closing - 200}px`);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(long.element.style.height).toBe("");
+  expect(long.content.style.translate).toBe("");
+});
+
+it("keeps a disclosure closed before its row grew from rolling open", async () => {
+  const rows: MessagesTimelineRow[] = [
+    {
+      kind: "work",
+      id: "row",
+      groupId: "group",
+      groupedEntries: [],
+      isExpandedToolGroup: true,
+      createdAt: "2026-11-10T00:00:00Z",
+    },
+  ];
+  await using cleanup = new AsyncDisposableStack();
+  const { motion, sizes, makeRow } = await mountLayout(cleanup, { rows: () => rows });
+  sizes.set("row", 30);
+  const header = document.createElement("div");
+  header.style.height = "30px";
+  const row = makeRow(header);
+  cleanup.defer(motion.register("row", row.element, row.content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  const root = document.createElement("div");
+  const body = document.createElement("div");
+  body.style.height = "63px";
+  root.append(body);
+  await act(() => {
+    motion.capture("row");
+    row.content.append(root);
+    motion.openDisclosure("row", root);
+  });
+  await act(() => {
+    root.dataset.motionClosing = "";
+    body.dataset.motionClosingBody = "";
+    motion.capture("row");
+    cleanup.defer(motion.afterSettled(() => root.remove()));
+  });
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(row.element.offsetHeight).toBe(30);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(sizes.get("row")).toBe(30);
+});
+
 it("preserves input and reply geometry while surrounding process rows close", async () => {
   const rows: MessagesTimelineRow[] = ["first", "input", "last", "reply"].map((id) => ({
     kind: "working",
@@ -365,7 +450,7 @@ it("opens and closes rows on both sides of a row that keeps its height together"
   expect(data).toBe(collapsed);
 });
 
-it("replaces a run of rows in place, the old ones closing while the new ones open", async () => {
+it("replaces a run of rows in place, the old ones rolling up as the new ones roll out", async () => {
   const row = (id: string): MessagesTimelineRow => ({ kind: "working", id, createdAt: null });
   const [header, first, second, third, fourth] = ["header", "e1", "e2", "e3", "e4"].map(row) as [
     MessagesTimelineRow,
@@ -392,20 +477,31 @@ it("replaces a run of rows in place, the old ones closing while the new ones ope
     mount(id, height);
   }
   await act(() => motion.setRows(data, data, new Set(), false));
-  await act(() => {
-    data = [header, first, second, third, fourth];
-    motion.setRows(data, [header, third, fourth], new Set([first.id, second.id]), false);
-  });
+  // New rows mount before the list reports them, as list rows do.
   await act(() => {
     mount("e3", 40);
     mount("e4", 40);
+    data = [header, first, second, third, fourth];
+    motion.setRows(data, [header, third, fourth], new Set([first.id, second.id]), false);
   });
   await act(() => vi.advanceTimersByTimeAsync(60));
   const height = (id: string) => dom.get(id)!.element.offsetHeight;
-  expect(height("e2")).toBeLessThan(40);
-  expect(height("e3")).toBeGreaterThan(0);
-  expect(height("e3")).toBeLessThan(40);
+  const translate = (id: string) => dom.get(id)!.content.style.translate;
+  expect(height("e1")).toBeLessThan(40);
+  expect(height("e4")).toBeGreaterThan(0);
+  expect(height("e4")).toBeLessThan(40);
   expect(height("e1") + height("e2") + height("e3") + height("e4")).toBeCloseTo(80, -1);
+  expect(translate("e1")).toBe(`0px ${height("e1") - 40}px`);
+  expect(translate("e4")).toBe(`0px ${height("e4") - 40}px`);
+  // A row arriving midway leaves the ones still rolling on their course.
+  await act(() => {
+    mount("e5", 40);
+    data = [...data, row("e5")];
+    motion.setRows(data, [header, third, fourth, row("e5")], new Set([first.id, second.id]), false);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(16));
+  expect(height("e4")).toBeLessThan(40);
+  expect(translate("e4")).toBe(`0px ${height("e4") - 40}px`);
 });
 
 it("moves a toggled window and its row together", async () => {
@@ -507,7 +603,8 @@ it("preserves a closing group's trailing space through cleanup", async () => {
     motion.setRows(expanded, collapsed, new Set([body.id]), false);
   });
   await act(() => vi.advanceTimersByTimeAsync(80));
-  expect(bodyDom.content.getBoundingClientRect().top).toBe(bodyTop);
+  // The body rolls up under its header.
+  expect(bodyDom.content.getBoundingClientRect().top).toBeLessThan(bodyTop);
   expect(followingTop()).toBeGreaterThanOrEqual(32);
   const reversingTop = followingTop();
   await act(() => {
