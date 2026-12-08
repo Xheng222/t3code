@@ -220,22 +220,27 @@ export function TimelineDisclosureIndicator({
   );
 }
 
+/** Content that rolls out from under what sits above it as it opens, and back as it closes. */
 export function TimelineDisclosure({
   open,
   children,
   retainOnClose = true,
-  slide = false,
 }: {
   open: boolean;
   children: ReactNode;
   retainOnClose?: boolean;
-  /** Content that follows stays and slides up over this content as it closes. */
-  slide?: boolean;
 }) {
   const row = use(MotionRowContext);
+  const root = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(open);
   const [state, setState] = useState({ content: open ? children : null, present: open });
   if (open && (!state.present || state.content !== children))
     setState({ content: children, present: true });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an opened disclosure must hide before it paints, so the region animator rolls it out
+  useLayoutEffect(() => {
+    if (open && !wasOpen.current && root.current) row?.motion.openDisclosure(row.id, root.current);
+    wasOpen.current = open;
+  }, [open, row]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes retained disclosure content only after the enclosing region reaches its collapsed geometry
   useLayoutEffect(() => {
     if (open || !state.present) return;
@@ -248,7 +253,7 @@ export function TimelineDisclosure({
   }, [open, state.present, row, retainOnClose]);
   if (!state.present || (!open && !retainOnClose)) return null;
   return (
-    <div className="relative" data-motion-slide={!open && slide ? "" : undefined}>
+    <div ref={root} className="relative" data-motion-closing={!open ? "" : undefined}>
       <div
         className="flow-root"
         data-motion-disclosure=""

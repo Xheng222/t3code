@@ -1,4 +1,3 @@
-import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import {
   WorkLogBlock,
   WorkLogButton,
@@ -15,16 +14,14 @@ import { useAssetUrls } from "~/assets/assetUrls";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { memo, use, type ReactNode } from "react";
+import { memo, use, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import type { MessageResolver } from "~/i18n/messages";
-import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
 import { Minimize2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { workEntryIsVisibleInGroup, type MessagesTimelineRow } from "./MessagesTimeline.logic";
-import { processActivityLabel } from "./MessagesTimeline.logic.fork";
-import { waitingResponseLabel } from "./activityPresentation.fork";
+import { useLiveHeaderLabel, waitingResponseLabel } from "./activityPresentation.fork";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
@@ -45,7 +42,7 @@ import { ProviderStartingIcon } from "./ProviderStartingIcon";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import { SimpleWorkEntryRow } from "./TimelineWorkEntryRow.fork";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
-import { TimelineDisclosure, useClosingMotionChildren } from "./timelineMotion.fork";
+import { RollingLine, useLabelRoll, type HeaderLine } from "./useLabelRoll.fork";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
   anchorKey,
@@ -53,7 +50,9 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   groupId,
   displayLabel,
   viewedImagePaths,
-  preview = false,
+  live,
+  thoughtPart,
+  newest = false,
 }: {
   anchorKey: string;
   groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
@@ -61,7 +60,12 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   displayLabel?: string | undefined;
   /** The whole group's viewed images, when this section shows only some of its entries. */
   viewedImagePaths?: ReadonlyArray<string> | undefined;
-  preview?: boolean;
+  /** The entry shows in a collapsed live group's tail. */
+  live?: boolean | undefined;
+  /** The paragraph a reasoning entry's row shows. */
+  thoughtPart?: number | undefined;
+  /** The newest entry of a live group. */
+  newest?: boolean;
 }) {
   const { workspaceRoot } = use(TimelineRowCtx);
   const { onWorkEntryToggle, workGroupViewState } = use(ForkTimelineRowCtx);
@@ -84,7 +88,10 @@ export const WorkGroupSection = memo(function WorkGroupSection({
       workspaceRoot={workspaceRoot}
       displayLabel={displayLabel}
       onToggleEntry={onToggleEntry}
-      preview={preview}
+      live={live}
+      thoughtPart={thoughtPart}
+      newest={newest}
+      anchorKey={anchorKey}
     />
   ));
   if (!groupId) return <section aria-label={gt`Activity`}>{content}</section>;
@@ -271,22 +278,19 @@ function CompactingLabel({ createdAt }: { createdAt: string | null }) {
   );
 }
 
-function LiveWorkEntryTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "work-live" }> }) {
+function LiveWorkEntryTimelineRow({
+  row,
+  replaces,
+}: {
+  row: Extract<TimelineRow, { kind: "work-live" }>;
+  replaces: HeaderLine | null;
+}) {
   const ctx = use(TimelineRowCtx);
-  const m = useMessages();
-  const label = processActivityLabel(row.entry, m);
-
-  const item = row.entry.projectedItem?.item;
-  const pendingApproval =
-    item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
-  if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
-
-  const failed = workEntryDisplayIndicatesToolFailure(row.entry);
+  const label = useLiveHeaderLabel(row.entry, row.active);
   return (
-    <WorkGroupHeader
-      label={label}
-      active
-      failed={failed}
+    <LiveGroupHeader
+      line={{ text: label }}
+      replaces={replaces}
       expanded={row.expanded}
       count={row.groupedEntries.length}
       createdAt={row.createdAt}
@@ -303,49 +307,38 @@ export function ProcessGroupTimelineRow({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
-  const { providerStartingLabel, providerStarting } = use(TimelineRowActivityCtx);
-  const closingHistory = useClosingMotionChildren();
+  const waiting: HeaderLine | null =
+    row.kind === "work-waiting"
+      ? {
+          text: m(row.providerStartingLabel ?? waitingResponseLabel(row.verb)),
+          icon: row.providerStarting ? (
+            <ProviderStartingIcon
+              environmentId={ctx.activeThreadEnvironmentId ?? null}
+              instanceId={row.providerStarting.instanceId}
+              driver={row.providerStarting.driver}
+            />
+          ) : null,
+        }
+      : null;
+  // The waiting line, kept for the live header that takes its place.
+  const [waited, setWaited] = useState<HeaderLine | null>(null);
+  const kept = row.kind === "work-toggle" ? null : (waiting ?? waited);
+  if (kept?.text !== waited?.text) setWaited(kept);
   return (
     <WorkLogBlock layout="group-header" continues={row.continuesWorkLog}>
-      {row.kind === "work-waiting" ? (
-        <WorkGroupHeader
-          label={m(providerStartingLabel ?? waitingResponseLabel(row.verb))}
-          icon={
-            providerStarting ? (
-              <ProviderStartingIcon
-                environmentId={ctx.activeThreadEnvironmentId ?? null}
-                instanceId={providerStarting.instanceId}
-                driver={providerStarting.driver}
-              />
-            ) : undefined
-          }
-          active
+      {waiting ? (
+        <LiveGroupHeader
+          line={waiting}
           count={0}
           expanded={false}
           createdAt={row.createdAt}
           timestampFormat={ctx.timestampFormat}
         />
       ) : row.kind === "work-live" ? (
-        <LiveWorkEntryTimelineRow row={row} />
-      ) : (
+        <LiveWorkEntryTimelineRow row={row} replaces={waited} />
+      ) : row.kind === "work-toggle" ? (
         <WorkGroupToggleTimelineRow row={row} />
-      )}
-      <TimelineDisclosure
-        open={row.kind === "work-live" && !row.expanded}
-        retainOnClose={row.kind !== "work-live" || !row.expanded}
-        measureOnly={closingHistory}
-      >
-        {row.kind === "work-live" ? (
-          <div data-activity-preview className="ml-2 border-l border-border/60 pl-2 pb-1">
-            <WorkGroupSection
-              anchorKey={row.id}
-              groupedEntries={[row.entry]}
-              groupId={row.groupId}
-              preview
-            />
-          </div>
-        ) : null}
-      </TimelineDisclosure>
+      ) : null}
     </WorkLogBlock>
   );
 }
@@ -358,9 +351,9 @@ function WorkGroupToggleTimelineRow({
   const ctx = use(TimelineRowCtx);
   return (
     <WorkGroupHeader
-      label={row.summary}
+      name={row.summary}
+      label={<span className="block min-w-0 ps-0.5">{row.summary}</span>}
       count={row.hiddenCount}
-      failed={row.hasFailure}
       expanded={row.expanded}
       createdAt={row.createdAt}
       timestampFormat={ctx.timestampFormat}
@@ -369,67 +362,88 @@ function WorkGroupToggleTimelineRow({
   );
 }
 
-export function WorkGroupHeader(props: {
-  label: string;
-  icon?: ReactNode;
-  active?: boolean;
-  trailing?: ReactNode;
+function LiveGroupHeader({
+  line,
+  replaces = null,
+  ...header
+}: { line: HeaderLine; replaces?: HeaderLine | null } & Omit<
+  ComponentProps<typeof WorkGroupHeader>,
+  "name" | "label" | "indicatorRef"
+>) {
+  const { from, labelRef, indicatorRef } = useLabelRoll(line, replaces);
+  const content = <RollingLine {...line} from={from} />;
+  // Rolling, the line it replaces may run past the end of this one.
+  const overflow =
+    from === null ? "truncate" : "overflow-x-visible overflow-y-clip whitespace-nowrap";
+  return (
+    <WorkGroupHeader
+      {...header}
+      name={line.text}
+      indicatorRef={indicatorRef}
+      label={
+        <span
+          ref={labelRef}
+          className={cn(
+            "block min-w-0 ps-0.5 font-medium text-foreground motion-safe:text-secondary-label",
+            overflow,
+          )}
+        >
+          <span
+            ref={observeVisibleAnimation}
+            className={cn(
+              "live-tool-shine relative inline-block max-w-full align-bottom",
+              overflow,
+              from !== null && "mask-y-from-80% mask-no-clip",
+            )}
+          >
+            {content}
+            <ActivityShimmerOverlay className="truncate">{content}</ActivityShimmerOverlay>
+          </span>
+        </span>
+      }
+    />
+  );
+}
+
+function WorkGroupHeader({
+  name,
+  label,
+  indicatorRef,
+  count,
+  expanded,
+  createdAt,
+  timestampFormat,
+  onToggle,
+}: {
+  name: string;
+  label: ReactNode;
+  indicatorRef?: Ref<HTMLSpanElement>;
   count: number;
-  failed?: boolean | undefined;
   expanded: boolean;
   createdAt: string | null;
   timestampFormat: TimestampFormat;
   onToggle?: () => void;
 }) {
-  const gt = useGT();
-  const hasHistory = props.count > 0;
+  const hasHistory = count > 0;
   const content = {
-    icon: props.icon,
-    label: (
-      <span
-        className={cn(
-          "block min-w-0 ps-0.5",
-          props.active && "truncate font-medium text-foreground motion-safe:text-secondary-label",
-        )}
-      >
-        <span
-          ref={props.active ? observeVisibleAnimation : undefined}
-          className={
-            props.active
-              ? "live-tool-shine relative inline-block max-w-full truncate align-bottom"
-              : undefined
-          }
-        >
-          {props.label}
-          {props.active ? (
-            <ActivityShimmerOverlay className="truncate">{props.label}</ActivityShimmerOverlay>
-          ) : null}
-        </span>
-      </span>
-    ),
+    label,
     wrapLabel: true,
-    indicator: hasHistory ? <WorkLogDisclosureIndicator expanded={props.expanded} /> : null,
+    indicator: hasHistory ? (
+      <span ref={indicatorRef} className="shrink-0">
+        <WorkLogDisclosureIndicator expanded={expanded} />
+      </span>
+    ) : null,
     trailing: (
       <span className="flex h-6 shrink-0 items-center gap-1.5">
-        {props.trailing ??
-          (props.createdAt ? (
-            <TimelineRowTimestamp
-              createdAt={props.createdAt}
-              timestampFormat={props.timestampFormat}
-            />
-          ) : null)}
+        {createdAt ? (
+          <TimelineRowTimestamp createdAt={createdAt} timestampFormat={timestampFormat} />
+        ) : null}
       </span>
     ),
   };
-  const label = props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label;
   return hasHistory ? (
-    <WorkLogButton
-      {...content}
-      aria-label={label}
-      aria-expanded={props.expanded}
-      onClick={props.onToggle}
-    />
+    <WorkLogButton {...content} aria-label={name} aria-expanded={expanded} onClick={onToggle} />
   ) : (
-    <WorkLogRow {...content} aria-label={label} />
+    <WorkLogRow {...content} aria-label={name} />
   );
 }

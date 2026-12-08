@@ -855,6 +855,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     activeTurnStartedAt,
     isPreparingWorktree,
     isCompacting,
+    providerStartingLabel,
+    providerStarting,
     awaitingUser,
     pendingApprovals,
     liveFollowEnabled,

@@ -3466,7 +3466,12 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
   switch (a.kind) {
     case "work-waiting":
-      return a.createdAt === (b as typeof a).createdAt && a.verb === (b as typeof a).verb;
+      return (
+        a.createdAt === (b as typeof a).createdAt &&
+        a.verb === (b as typeof a).verb &&
+        a.providerStartingLabel === (b as typeof a).providerStartingLabel &&
+        shallow(a.providerStarting, (b as typeof a).providerStarting)
+      );
     case "working":
       return (
         a.createdAt === (b as typeof a).createdAt &&
