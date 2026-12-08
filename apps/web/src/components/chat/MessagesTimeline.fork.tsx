@@ -37,9 +37,9 @@ import { TimelineMotionRow, useTimelineMotionRows } from "./timelineMotion.fork"
 import {
   ForkTimelineRowCtx,
   type ForkTimelineRowState,
-  type ForkWorkGroupViewState,
   type WorkEntryToggle,
 } from "./timelineRowContext.fork";
+import type { WorkGroupViewState } from "./timelineRowContext";
 import { CHAT_TIMELINE_ANCHOR_OFFSET } from "./timelineScrollAnchoring";
 import { type TimelineViewport } from "./timelineViewport";
 import { useTurnPresentation } from "./turnPresentation.fork";
@@ -134,7 +134,7 @@ export function useForkTimeline(
   input: {
     expandedWorkGroupIds: ReadonlySet<string>;
     setExpandedWorkGroupIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
-    workGroupViewState: ForkWorkGroupViewState;
+    workGroupViewState: WorkGroupViewState;
     restoringThreadPosition: boolean;
     prefersReducedMotion: boolean;
     anchorMessageId: MessageId | null;
@@ -230,7 +230,7 @@ export function useForkTimeline(
     }
   }
   const stableRows = useStableRows(rawRows, identity);
-  const { rows, exits, motion, pins, closingGroups, prepended } = useTimelineMotionRows(
+  const { rows, exits, motion, pins, prepended } = useTimelineMotionRows(
     stableRows,
     identity,
     !input.prefersReducedMotion &&
@@ -246,7 +246,11 @@ export function useForkTimeline(
   // The last row of an opened group, `null` past the rendered rows and `undefined` until it renders.
   const groupEnd = useStableCallback((groupId: string, node: HTMLElement) => {
     const last = rows.findLast(
-      (row) => row.kind === "work" && row.groupId === groupId && row.isExpandedToolGroup,
+      (row) =>
+        row.kind === "work" &&
+        row.groupId === groupId &&
+        row.isExpandedToolGroup &&
+        !exits.has(row.id),
     );
     const state = listRef.current?.getState();
     const index = last ? state?.indexByKey(last.id) : undefined;
@@ -326,14 +330,30 @@ export function useForkTimeline(
     };
   });
   const onWorkEntryToggle = useStableCallback((anchorKey: string, toggle: WorkEntryToggle) => {
-    // A live preview toggled while following stays in follow, which keeps its growing end in view.
-    const following = toggle.preview && input.liveFollowEnabled;
+    // A live tail entry toggled while following stays in follow, which keeps its growing end in view.
+    const following = toggle.live && input.liveFollowEnabled;
     entryScrollRef.current?.stop();
     if (following) motion.capture(anchorKey);
     else captureDisclosure(anchorKey);
     if (toggle.expanding) entryScrollRef.current?.reveal(toggle.entry, { scrolls: !following });
     else if (!following && toggle.line.dataset.stuck !== undefined)
       entryScrollRef.current?.hold(toggle.entry, toggle.line);
+  });
+  const windowRowId = (element: HTMLElement) =>
+    element.closest<HTMLElement>("[data-timeline-motion-row]")?.dataset.timelineMotionRow;
+  const onWindowToggle = useStableCallback((element: HTMLElement, opening: boolean) => {
+    const id = windowRowId(element);
+    if (id === undefined) return;
+    // As for an entry, a window in live activity toggled while following stays in follow.
+    const following = input.liveFollowEnabled && element.closest("[data-live-tail]") !== null;
+    entryScrollRef.current?.stop();
+    if (!following) navigateTimeline();
+    motion.toggleWindow(id, element);
+    if (opening && !following) entryScrollRef.current?.revealWindow(element);
+  });
+  const onWindowRelease = useStableCallback((element: HTMLElement) => {
+    const id = windowRowId(element);
+    if (id !== undefined) motion.toggleWindow(id, element);
   });
   const pendingPromptIndex =
     anchorMessageId === null
@@ -364,12 +384,14 @@ export function useForkTimeline(
     pendingAssistantMessages: visit.pending,
     presentationPaused: paused,
     onWorkEntryToggle,
+    onWindowToggle,
+    onWindowRelease,
     workGroupViewState: input.workGroupViewState,
   };
   const fork = {
     exits,
     /** Everything the row frame reads beyond its row; the list re-renders rows when it changes. */
-    frameState: { rowState, exits, closingGroups },
+    frameState: { rowState, exits },
     /** Kept mounted ahead of upstream's: motion's pinned rows, and a send's rows while it positions. */
     alwaysRenderKeys: [
       ...pins,
@@ -389,10 +411,6 @@ export function useForkTimeline(
               motion={motion}
               exiting={exits.has(item.id)}
               presentationPending={item.kind === "message" && visit.pending.has(item.message.id)}
-              closingChildren={
-                (item.kind === "work-live" || item.kind === "work-toggle") &&
-                closingGroups.has(item.groupId)
-              }
             >
               {render(info)}
             </TimelineMotionRow>
@@ -532,12 +550,7 @@ export function useForkTimelineSettle(
 /** LegendList item types for the fork's rows; `undefined` leaves the row to upstream. */
 export function forkTimelineItemType(item: MessagesTimelineRow): string | undefined {
   if (item.kind === "working" || item.kind === "turn-fold") return "turn-status";
-  if (
-    item.kind === "work-live" ||
-    item.kind === "work-toggle" ||
-    item.kind === "work-waiting" ||
-    (item.kind === "event" && item.projectedItem.item.type === "subagent")
-  )
+  if (item.kind === "work-live" || item.kind === "work-toggle" || item.kind === "work-waiting")
     return "process-group";
   if (item.kind === "work" && item.groupedEntries[0]?.itemType === "reasoning") {
     const length = item.groupedEntries[0].detail?.length ?? 0;

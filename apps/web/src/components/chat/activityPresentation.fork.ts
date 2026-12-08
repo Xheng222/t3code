@@ -1,13 +1,21 @@
-import { msg, select } from "gt-react";
+import { msg, select, useMessages } from "gt-react";
 import { useLayoutEffect, useEffectEvent, useRef, useState } from "react";
-import type { TimelineEntry } from "../../session-logic";
+import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
 import {
   messageIsSteer,
   workEntryIsActiveTurnActivity,
   type MessagesTimelineRow,
 } from "./MessagesTimeline.logic";
+import {
+  currentStep,
+  processActivityLabel,
+  workGroupEntryRows,
+} from "./MessagesTimeline.logic.fork";
 
 const MIN_ACTIVITY_DURATION_MS = 600;
+const MIN_HEADER_DURATION_MS = 1000;
+/** Entries a collapsed live group shows, ending at its paced entry. */
+export const LIVE_TAIL_ENTRIES = 6;
 const WAITING_VERBS = [
   "cogitating",
   "pondering",
@@ -68,7 +76,26 @@ export function waitingResponseLabel(verb: string) {
   )}`;
 }
 
-export function usePacedActivity<T>({
+/** While `waiting`, calls `advance` once `key` has been on screen for `duration`. */
+function useMinimumDuration(key: string, duration: number, waiting: boolean, advance: () => void) {
+  const timing = useRef<{ key: string; shownAt: number } | null>(null);
+  const onElapsed = useEffectEvent(advance);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the visible interval at commit and cancels pending switches on activity or thread changes
+  useLayoutEffect(() => {
+    const now = performance.now();
+    if (timing.current?.key !== key) timing.current = { key, shownAt: now };
+    if (!waiting) return;
+    const remaining = timing.current.shownAt + duration - now;
+    if (remaining <= 0) {
+      onElapsed();
+      return;
+    }
+    const timer = setTimeout(onElapsed, remaining);
+    return () => clearTimeout(timer);
+  }, [key, duration, waiting]);
+}
+
+function usePacedActivity<T>({
   identity,
   items,
   getId,
@@ -86,12 +113,6 @@ export function usePacedActivity<T>({
   const latest = items.at(-1);
   const latestId = latest === undefined ? undefined : getId(latest);
   const [state, setState] = useState(() => ({ identity, id: latestId }));
-  const timing = useRef<{
-    identity: string;
-    id: string | undefined;
-    revision: string | undefined;
-    shownAt: number;
-  } | null>(null);
   let shown = state;
   const missing =
     state.id !== undefined &&
@@ -107,36 +128,34 @@ export function usePacedActivity<T>({
   }
   const selected = shown.id === latestId ? latest : items.find((item) => getId(item) === shown.id);
   const revision = selected === undefined ? undefined : getRevision?.(selected);
-  const waiting = shown.id !== latestId;
-  const advance = useEffectEvent((expectedIdentity: string, expectedId: string | undefined) => {
-    if (identity !== expectedIdentity) return;
-    setState((current) =>
-      current.identity === expectedIdentity && current.id === expectedId
-        ? { identity, id: latestId }
-        : current,
-    );
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the visible interval at commit and cancels pending switches on activity or thread changes
-  useLayoutEffect(() => {
-    const now = performance.now();
-    if (
-      timing.current?.identity !== identity ||
-      timing.current.id !== shown.id ||
-      timing.current.revision !== revision
-    ) {
-      timing.current = { identity, id: shown.id, revision, shownAt: now };
-    }
-    if (!waiting || immediate || paused) return;
-    const remaining = timing.current.shownAt + MIN_ACTIVITY_DURATION_MS - now;
-    if (remaining <= 0) {
-      advance(identity, shown.id);
-      return;
-    }
-    const timer = setTimeout(() => advance(identity, shown.id), remaining);
-    return () => clearTimeout(timer);
-  }, [identity, shown.id, revision, waiting, immediate, paused]);
+  useMinimumDuration(
+    `${identity}\0${shown.id ?? ""}\0${revision ?? ""}`,
+    MIN_ACTIVITY_DURATION_MS,
+    shown.id !== latestId && !immediate && !paused,
+    () => setState({ identity, id: latestId }),
+  );
 
   return selected;
+}
+
+/**
+ * The label of a live group's header. A step keeps its label for a while after it ends, so quick
+ * steps in a row read as one activity, and then the agent is thinking. Every label stays long
+ * enough to read.
+ */
+export function useLiveHeaderLabel(step: WorkLogEntry, running: boolean) {
+  const m = useMessages();
+  const thinking = m(msg("Thinking"));
+  // A step that ended before the header mounted has no label left to keep.
+  const [restedStepId, setRestedStepId] = useState(running ? null : step.id);
+  const resting = !running && restedStepId === step.id;
+  const latest = resting ? thinking : processActivityLabel(step, m);
+  const [shown, setShown] = useState(latest);
+  useMinimumDuration(`${step.id}\0${running}`, MIN_HEADER_DURATION_MS, !running && !resting, () =>
+    setRestedStepId(step.id),
+  );
+  useMinimumDuration(shown, MIN_HEADER_DURATION_MS, shown !== latest, () => setShown(latest));
+  return shown;
 }
 
 export function usePacedActivityRows(
@@ -145,9 +164,7 @@ export function usePacedActivityRows(
   immediate: boolean,
   paused: boolean,
 ) {
-  const index = rows.findIndex((row) => row.kind === "work-live");
-  const row = rows[index];
-  const group = row?.kind === "work-live" ? row : undefined;
+  const group = rows.find((row) => row.kind === "work-live");
   const entry = usePacedActivity({
     identity: `${identity}\0${group?.groupId ?? ""}`,
     items: group?.groupedEntries ?? [],
@@ -157,10 +174,49 @@ export function usePacedActivityRows(
     immediate: immediate || !group || group.expanded,
     paused,
   });
-  if (!group || !entry || entry.id === group.entry.id) return rows;
-  const next = rows.slice();
-  next[index] = { ...group, entry, active: workEntryIsActiveTurnActivity(entry) };
-  return next;
+  return withLiveTail(rows, entry);
+}
+
+/**
+ * Points the live group at `entry`, its paced entry. Collapsed, it lists the last entries up to
+ * that one under its header; expanded, its rows already list them all. Only the turn's last
+ * process group keeps its window, so any later process group closes the earlier one's.
+ */
+export function withLiveTail(rows: MessagesTimelineRow[], entry?: WorkLogEntry) {
+  const last = rows.findLastIndex((row) => row.kind === "work-live" || row.kind === "work-toggle");
+  const index = rows.findIndex((row) => row.kind === "work-live");
+  const group = rows[index];
+  if (group?.kind !== "work-live") return rows;
+  const superseded = index < last;
+  const end =
+    superseded || !entry
+      ? group.groupedEntries.length
+      : group.groupedEntries.findIndex((item) => item.id === entry.id) + 1;
+  const step = currentStep(group.groupedEntries.slice(0, end)) ?? group.entry;
+  const header = { ...group, entry: step, active: workEntryIsActiveTurnActivity(step) };
+  if (group.expanded || superseded) {
+    if (step.id === group.entry.id) return rows;
+    return rows.toSpliced(index, 1, header);
+  }
+  // Each entry gives at least one row, so the last entries give the last rows.
+  const tail = workGroupEntryRows(
+    group.groupId,
+    group.groupedEntries,
+    false,
+    group.groupedEntries.slice(Math.max(0, end - LIVE_TAIL_ENTRIES), end),
+    true,
+  )
+    .slice(-LIVE_TAIL_ENTRIES)
+    .map((row, position, all) => ({
+      ...row,
+      continuesWorkLog: position < all.length - 1 || group.continuesWorkLog === true,
+    }));
+  return rows.toSpliced(
+    index,
+    1,
+    { ...header, continuesWorkLog: tail.length > 0 || group.continuesWorkLog === true },
+    ...tail,
+  );
 }
 
 /** A steer the agent has not read, which rows keep below the work still running. */
@@ -194,30 +250,12 @@ export function deriveProcessGroupRows(
       continue;
     }
     if (row.kind === "work-live" || row.kind === "work-toggle") {
-      const preview = rows[index + 1];
-      const inline =
-        row.kind === "work-live" &&
-        !row.expanded &&
-        preview?.kind === "work" &&
-        preview.groupId === row.groupId;
-      result.push({
-        ...row,
-        id: `process:${boundary}`,
-        continuesWorkLog: (inline ? preview.continuesWorkLog : row.continuesWorkLog) === true,
-      });
-      if (inline) index += 1;
-      boundary = row.groupId;
-    } else if (row.kind === "event" && row.projectedItem.item.type === "subagent") {
       result.push({ ...row, id: `process:${boundary}` });
-      boundary = row.id;
-    } else {
+      boundary = row.groupId;
+    } else if (row.kind !== "viewed-images") {
+      // A viewed image shows in its entry, not in a strip under the group.
       result.push(row);
-      if (
-        row.kind !== "viewed-images" &&
-        !(row.kind === "work" && row.groupId) &&
-        !isUnreadSteer(row)
-      )
-        boundary = row.id;
+      if (!(row.kind === "work" && row.groupId) && !isUnreadSteer(row)) boundary = row.id;
     }
   }
   const unreadSteers = result.splice(result.findLastIndex((row) => !isUnreadSteer(row)) + 1);
