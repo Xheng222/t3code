@@ -25,6 +25,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveMessagesTimelineRows,
   deriveMessagesTimelineRowsWithState,
+  type MessagesTimelineRow,
   type MessagesTimelineRowsInput,
 } from "./MessagesTimeline.logic";
 import {
@@ -35,13 +36,19 @@ import {
   reasoningParagraphs,
 } from "./MessagesTimeline.logic.fork";
 import { m } from "../../i18n/messages";
+import {
+  deriveProcessGroupRows,
+  LIVE_TAIL_ENTRIES,
+  withLiveTail,
+} from "./activityPresentation.fork";
 
 const withProcessRows = (input: MessagesTimelineRowsInput): MessagesTimelineRowsInput => ({
   ...input,
   processRows: processRowHooks,
 });
+// Unpaced, as when activity shows at once: a collapsed live group's tail ends at its latest entry.
 const deriveProcessRows = (input: MessagesTimelineRowsInput) =>
-  deriveMessagesTimelineRows(withProcessRows(input));
+  withLiveTail(deriveMessagesTimelineRows(withProcessRows(input)));
 
 type WorkTimelineEntry = Extract<TimelineEntry, { kind: "work" }>;
 const TURN_ID = RunId.make("turn-1");
@@ -123,6 +130,47 @@ describe("reasoning paragraphs", () => {
       summary: "Thought (×2)",
     });
     expect(processAnswerPreview([thought])).toBe("The key changes on every run.");
+  });
+
+  it("lists each thought of a live entry in the tail, where only the newest shows whole", () => {
+    const runId = RunId.make("thought-tail-run");
+    const at = "2026-01-01T00:00:01Z";
+    const rows = deriveProcessRows({
+      timelineEntries: [
+        {
+          kind: "work",
+          id: "thought",
+          createdAt: at,
+          entry: {
+            id: "thought",
+            createdAt: at,
+            runId,
+            label: "Thinking",
+            tone: "thinking",
+            itemType: "reasoning",
+            // One thought more than the tail shows.
+            detail: Array.from(
+              { length: LIVE_TAIL_ENTRIES + 1 },
+              (_, part) => `Thought ${part}.`,
+            ).join("\n\n"),
+            toolLifecycleStatus: "inProgress",
+          },
+        },
+      ],
+      isWorking: true,
+      runningRunId: runId,
+      activeTurnStartedAt: at,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const tail = rows.filter((row) => row.kind === "work");
+    expect(tail.map((row) => row.kind === "work" && [row.id, row.thoughtPart, row.newest])).toEqual(
+      Array.from({ length: LIVE_TAIL_ENTRIES }, (_, index) => {
+        const part = index + 1;
+        const newest = part === LIVE_TAIL_ENTRIES ? true : undefined;
+        return [`work-group:thought:entry:thought#${part}`, part, newest];
+      }),
+    );
   });
 });
 
@@ -466,7 +514,7 @@ describe("deriveMessagesTimelineRows", () => {
     });
     expect(
       rows.flatMap((row) => (row.kind === "work" ? row.groupedEntries.map(({ id }) => id) : [])),
-    ).toEqual(["running-command"]);
+    ).toEqual(["old-thought", "new-thought", "running-command"]);
   });
 
   it("keeps the latest status in the current process group even when an earlier tool is running", () => {
@@ -491,7 +539,7 @@ describe("deriveMessagesTimelineRows", () => {
       }),
     ]);
 
-    expect(rows.map((row) => row.kind)).toEqual(["working", "work-live", "work"]);
+    expect(rows.map((row) => row.kind)).toEqual(["working", "work-live", "work", "work", "work"]);
     expect(rows.find((row) => row.kind === "work-live")).toMatchObject({
       entry: { id: "completed-command" },
       active: false,
@@ -1173,9 +1221,9 @@ describe("long active tool groups", () => {
       );
       expect(live?.groupId).toBe("work-group:work-entry-0");
       const details = rows.filter((row) => row.kind === "work");
-      expect(details).toHaveLength(expanded ? timelineEntries.length : 1);
+      const shown = expanded ? timelineEntries : timelineEntries.slice(-LIVE_TAIL_ENTRIES);
       expect(details.flatMap((row) => row.groupedEntries.map(({ id }) => id))).toEqual(
-        expanded ? timelineEntries.map(({ entry }) => entry.id) : ["work-999"],
+        shown.map(({ entry }) => entry.id),
       );
       expect(details.every((row) => row.groupedEntries.length === 1)).toBe(true);
     },
@@ -1183,7 +1231,7 @@ describe("long active tool groups", () => {
 });
 
 describe("process group details", () => {
-  it("keeps a group's viewed images below it and opens each entry's image among them", () => {
+  it("shows viewed images only in their entries, each opening among the group's", () => {
     const entries = ["first.png", "second.png"].map((name, index) =>
       turnWork(`read-${name}`, index + 1, {
         itemType: "dynamic_tool",
@@ -1193,20 +1241,21 @@ describe("process group details", () => {
       }),
     );
     const paths = ["/repo/first.png", "/repo/second.png"];
-    const images = paths.map((path) => ({ path, pending: false }));
+    const strip = (rows: MessagesTimelineRow[]) =>
+      deriveProcessGroupRows(rows, null, null).some((row) => row.kind === "viewed-images");
     const collapsed = runningTurnRows(entries);
     const live = collapsed.find((row) => row.kind === "work-live");
     if (live?.kind !== "work-live") throw new Error("Expected the live group");
-    expect(collapsed.find((row) => row.kind === "viewed-images")).toMatchObject({ images });
+    expect(strip(collapsed)).toBe(false);
 
     const expanded = runningTurnRows(entries, { expandedWorkGroupIds: new Set([live.groupId]) });
     expect(
       expanded.flatMap((row) => (row.kind === "work" ? [row.groupViewedImagePaths] : [])),
     ).toEqual([paths, paths]);
-    expect(expanded.at(-1)).toMatchObject({ kind: "viewed-images", images });
+    expect(strip(expanded)).toBe(false);
   });
 
-  it("names the running children on the run's subagent row while the run waits on them", () => {
+  it("keeps the run's subagent row current, naming the children it waits on, until later work", () => {
     const runId = RunId.make("parent-run");
     const threadId = ThreadId.make("parent-thread");
     const at = (second: number) =>
@@ -1239,7 +1288,10 @@ describe("process group details", () => {
       prompt: `Read ${id}`,
       result: null,
     });
-    const subagentRow = (later: ReadonlyArray<OrchestrationV2TurnItem>) =>
+    const subagentRow = (
+      later: ReadonlyArray<OrchestrationV2TurnItem>,
+      pendingApprovalRequestIds = new Set<RuntimeRequestId>(),
+    ) =>
       deriveProcessRows({
         timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
           visibleTurnItems: (
@@ -1279,8 +1331,12 @@ describe("process group details", () => {
         activeTurnStartedAt: DateTime.formatIso(at(0)),
         turnDiffSummaries: [],
         supportsConversationRollback: false,
+        pendingApprovalRequestIds,
       }).findLast((row) => row.kind === "event");
-    expect(subagentRow([])).toMatchObject({ waitingLabel: "Waiting on 2 subagents" });
+    expect(subagentRow([])).toMatchObject({
+      waitingLabel: "Waiting on 2 subagents",
+      processGroupActive: true,
+    });
     const command: OrchestrationV2TurnItem = {
       ...base("command", 4),
       status: "running",
@@ -1289,6 +1345,22 @@ describe("process group details", () => {
       input: "sleep 5",
     };
     expect(subagentRow([command])).not.toHaveProperty("waitingLabel");
+    expect(subagentRow([command])).toMatchObject({ processGroupActive: false });
+    const requestId = RuntimeRequestId.make("approval");
+    const approval: OrchestrationV2TurnItem = {
+      ...base("approval", 5),
+      status: "waiting",
+      completedAt: null,
+      type: "approval_request",
+      requestId,
+      requestKind: "command",
+      prompt: "Allow ls?",
+    };
+    const ran: OrchestrationV2TurnItem = { ...command, status: "completed", completedAt: at(4) };
+    // A pending approval finishes the work group before it, which still follows the subagents.
+    expect(subagentRow([ran, approval], new Set([requestId]))).toMatchObject({
+      processGroupActive: false,
+    });
   });
 });
 

@@ -49,7 +49,7 @@ import { McpSignInAction } from "./McpSignInAction";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
 import * as DateTime from "effect/DateTime";
-import { CircleAlertIcon, ExternalLinkIcon, XIcon, RotateCcwIcon } from "lucide-react";
+import { CircleAlertIcon, ExternalLinkIcon, RotateCcwIcon } from "lucide-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { Button, InlineButton } from "../ui/button";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -73,11 +73,8 @@ import {
 } from "./timelineRowContext";
 import { ForkWorkGroupViewCtx, type WorkEntryToggle } from "./timelineRowContext.fork";
 import { MESSAGE_HEADING_LEVEL, TimelineRowTimestamp } from "./TimelineRowParts";
-import {
-  failedToolIconClassName,
-  toolIconAcceptsTint,
-  ToolActivityIconView,
-} from "./TimelineToolActivityIcon";
+import { TimelineWindow } from "./TimelineWindow.fork";
+import { ToolActivityIconView } from "./TimelineToolActivityIcon";
 import {
   QuestionAnswerHistory,
   ThreadReadLabel,
@@ -97,12 +94,24 @@ const toolCallExpandedBodyClassName =
 
 const stopRowToggle = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
+/**
+ * One thought, a paragraph of its reasoning entry. It shows whole while it is the newest entry of a
+ * live group, and otherwise one line that a click opens in place. The entry's last row also lists,
+ * one line each, the paragraphs its fetched full text adds to a clipped preview; in a `tail`, which
+ * shows a group's last rows, only the last of them.
+ */
 function ReasoningTraceContent({
   entry,
-  latestOnly,
+  part,
+  whole,
+  tail,
+  windowKey,
 }: {
   entry: TimelineWorkEntry;
-  latestOnly: boolean;
+  part: number;
+  whole: boolean;
+  tail: boolean;
+  windowKey: string;
 }) {
   const ctx = use(TimelineRowCtx);
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
@@ -129,50 +138,54 @@ function ReasoningTraceContent({
   const pending = fetches && fetchedReasoning === null && detail.isPending;
   const unavailable = fetches && fetchedReasoning === null && detail.data?.item === null;
   const error = fetches && fetchedReasoning === null && !unavailable ? detail.error : null;
+  const last = part >= reasoningParagraphs(entry.detail ?? "").length - 1;
   const paragraphs = reasoningParagraphs(fetchedReasoning?.text ?? entry.detail ?? "");
-  const first = latestOnly ? Math.max(0, paragraphs.length - 1) : 0;
+  const thoughts = paragraphs.slice(part, last ? undefined : part + 1);
+  // A full text with fewer paragraphs than streamed leaves the later rows nothing to show.
+  if (part > 0 && thoughts.length === 0) return null;
+  const lines = thoughts.length === 0 ? [""] : thoughts;
+  const first = tail ? lines.length - 1 : 0;
   return (
-    <>
-      {paragraphs.slice(first).map((paragraph, offset) => {
-        const index = first + offset;
+    <div className="process-reasoning min-w-0 text-sm leading-relaxed text-foreground/70 italic">
+      {lines.map((thought, index) => {
+        if (index < first) return null;
+        const final = index === lines.length - 1;
+        const lineKey = index === 0 ? windowKey : `${windowKey}:${index}`;
         return (
-          <div
-            key={index}
-            className="process-reasoning min-w-0 py-1 text-sm leading-relaxed text-foreground/70 italic"
-          >
-            <div className="flex min-w-0 items-baseline gap-1.5 px-0.5">
-              <WorkLogIcon>
-                <ToolActivityIconView
-                  icon={undefined}
-                  fallbackName="brain"
-                  className="block size-4 shrink-0 stroke-2 text-icon-muted"
-                  muted
-                />
-              </WorkLogIcon>
-              <div className="min-w-0 flex-1">
+          <div key={lineKey} className="flex min-w-0 items-baseline gap-1.5 px-0.5 py-1">
+            <WorkLogIcon>
+              <ToolActivityIconView
+                icon={undefined}
+                fallbackName="brain"
+                className="block size-4 shrink-0 stroke-2 text-icon-muted"
+                muted
+              />
+            </WorkLogIcon>
+            <div className="min-w-0 flex-1">
+              <TimelineWindow lines={1} ellipsis held={whole && final} openKey={lineKey}>
                 <ChatMarkdown
-                  text={paragraph}
+                  text={thought}
                   cwd={ctx.markdownCwd}
                   threadRef={ctx.threadRef ?? undefined}
                   skills={ctx.skills}
-                  isStreaming={streaming && index === paragraphs.length - 1}
+                  isStreaming={streaming && last && final}
                   headingLevelOffset={MESSAGE_HEADING_LEVEL}
                   onUseArtifactTemplate={ctx.onUseArtifactTemplate}
                   onImageExpand={ctx.onImageExpand}
                   lineBreaks
                 />
-              </div>
+              </TimelineWindow>
             </div>
           </div>
         );
       })}
-      {/* The active status's detail keeps the streamed text while the full text loads. */}
-      {!latestOnly && (pending || error || unavailable) ? (
-        <div className="py-1 pl-8">
+      {/* The streamed text stays while the full text loads. */}
+      {last && (pending || error || unavailable) ? (
+        <div className="pb-1 pl-7">
           <TurnItemDetailStatus pending={pending} error={error} unavailable={unavailable} />
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -202,13 +215,27 @@ type WorkEntryRowProps = {
   workspaceRoot: string | undefined;
   displayLabel?: string | undefined;
   onToggleEntry?: ((toggle: WorkEntryToggle) => void) | undefined;
-  /** The active status's detail, which shows only the latest thought of a reasoning entry. */
-  preview?: boolean | undefined;
+  /** The entry shows in a collapsed live group's tail. */
+  live?: boolean | undefined;
+  /** The paragraph a reasoning entry's row shows. */
+  thoughtPart?: number | undefined;
+  /** The newest entry of a live group. */
+  newest?: boolean | undefined;
+  /** The row, which remembers an opened thought across remounts. */
+  anchorKey?: string | undefined;
 };
 
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   if (props.workEntry.itemType === "reasoning") {
-    return <ReasoningTraceContent entry={props.workEntry} latestOnly={props.preview === true} />;
+    return (
+      <ReasoningTraceContent
+        entry={props.workEntry}
+        part={props.thoughtPart ?? 0}
+        whole={props.newest === true}
+        tail={props.live === true}
+        windowKey={`${props.anchorKey ?? props.workEntry.id}:thought`}
+      />
+    );
   }
   const item = props.workEntry.projectedItem?.item;
   const childThreadId =
@@ -253,14 +280,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? notificationChildThreadId(workEntry.projectedItem.item.source)
       : undefined;
   const groupView = use(ForkWorkGroupViewCtx);
-  const runKey = workEntry.runId ?? null;
   const expandedEntries =
     groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
-  const [expanded, setExpanded] = useState(() =>
-    props.preview
-      ? (groupView?.state.expandedPreviewRuns.has(runKey) ?? false)
-      : expandedEntries.has(workEntry.id),
-  );
+  const [expanded, setExpanded] = useState(() => expandedEntries.has(workEntry.id));
   const lineRef = useRef<HTMLDivElement>(null);
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
@@ -268,15 +290,12 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     const line = lineRef.current;
     const entry = line?.parentElement;
     const toggle =
-      line && entry ? { entry, line, expanding: next, preview: props.preview === true } : undefined;
+      line && entry ? { entry, line, expanding: next, live: props.live === true } : undefined;
     if (toggle) {
       if (groupView) groupView.onToggleEntry(toggle);
       else props.onToggleEntry?.(toggle);
     }
-    if (props.preview) {
-      if (next) groupView?.state.expandedPreviewRuns.add(runKey);
-      else groupView?.state.expandedPreviewRuns.delete(runKey);
-    } else if (next) expandedEntries.add(workEntry.id);
+    if (next) expandedEntries.add(workEntry.id);
     else expandedEntries.delete(workEntry.id);
     setExpanded(next);
     syncLayout();
@@ -400,11 +419,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   }
   const iconConfig = workToneIcon(workEntry.tone);
   const showWarningIndicator = workEntry.sourceActivityKind === "runtime.warning";
-  const showFailedIndicator =
-    !showWarningIndicator && workEntryDisplayIndicatesToolFailure(workEntry);
+  // Only agent-level errors stand out; a failed tool call reads like any other.
   const showDestructiveRowStyle =
     !showWarningIndicator &&
-    showFailedIndicator &&
+    workEntryDisplayIndicatesToolFailure(workEntry) &&
     (workEntrySignalsSevereFailure(workEntry) || !workLogEntryIsToolLike(workEntry));
   const entryIconName =
     showWarningIndicator || showDestructiveRowStyle ? "circle-alert" : workEntryIconName(workEntry);
@@ -484,7 +502,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? (workEntryRawCommand(workEntry) ?? workEntry.command?.trim())
       : undefined;
   const plainBody = expandedBody ? (
-    <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
+    <TimelineWindow openKey={`window:${workEntry.id}:body`}>
+      <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
+    </TimelineWindow>
   ) : null;
   const showsPlainToolOutput =
     plainOutput !== undefined &&
@@ -504,11 +524,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? "text-warning"
       : showDestructiveRowStyle
         ? "text-destructive"
-        : showFailedIndicator
-          ? failedToolIconClassName
-          : workEntry.tone === "tool"
-            ? "text-icon-muted"
-            : iconConfig.className,
+        : workEntry.tone === "tool"
+          ? "text-icon-muted"
+          : iconConfig.className,
   );
   const headingClass = showWarningIndicator
     ? "font-medium text-warning"
@@ -519,14 +537,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
     .filter(Boolean)
     .join(": ");
-  const accessibleDisplayText = showFailedIndicator
-    ? gt`${{ label: accessiblePreview }}, tool call failed`
-    : accessiblePreview;
   const rowToggleProps = canExpandProjectedItem
     ? {
         role: "button" as const,
         tabIndex: 0 as const,
-        "aria-label": accessibleDisplayText,
+        "aria-label": accessiblePreview,
         "aria-expanded": expanded,
         onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
           if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -547,11 +562,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       toggle={rowToggleProps}
       wrapLabel={wrapLabel}
       icon={
-        <span
-          className={iconWrapperClass}
-          role={showFailedIndicator ? "img" : undefined}
-          aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
-        >
+        <span className={iconWrapperClass}>
           <ToolActivityIconView
             icon={entryToolIcon}
             fallbackName={entryIconName}
@@ -644,11 +655,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onKeyDown={stopRowToggle}
             />
           ) : null}
-          {showFailedIndicator &&
-          !showDestructiveRowStyle &&
-          !toolIconAcceptsTint(entryToolIcon) ? (
-            <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
-          ) : null}
         </>
       }
     >
@@ -692,6 +698,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 error={null}
                 empty
                 running={workEntry.toolLifecycleStatus === "inProgress"}
+                windowKey={workEntry.id}
               />
             ) : workEntry.projectedItem && plainOutput === undefined ? (
               <V2ItemInspector

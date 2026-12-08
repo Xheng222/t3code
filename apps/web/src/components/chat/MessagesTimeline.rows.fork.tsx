@@ -47,7 +47,9 @@ function ForkTimelineRowContent({ row }: { row: TimelineRow }) {
     case "work-toggle":
     case "work-waiting":
       return <ProcessGroupTimelineRow row={row} />;
-    case "work":
+    case "work": {
+      // Only a collapsed live group lists entries without being expanded: its tail.
+      const live = row.groupId !== undefined && !row.isExpandedToolGroup;
       return (
         <WorkLogBlock
           continues={row.continuesWorkLog}
@@ -58,6 +60,7 @@ function ForkTimelineRowContent({ row }: { row: TimelineRow }) {
               row.groupId && "ml-2 border-l border-border/60 pl-2",
               row.groupTail && "pb-2",
             )}
+            data-live-tail={live ? "" : undefined}
           >
             <WorkGroupSection
               anchorKey={row.id}
@@ -65,10 +68,14 @@ function ForkTimelineRowContent({ row }: { row: TimelineRow }) {
               groupId={row.groupId}
               displayLabel={row.displayLabel}
               viewedImagePaths={row.groupViewedImagePaths}
+              live={live}
+              thoughtPart={row.thoughtPart}
+              newest={row.newest === true}
             />
           </div>
         </WorkLogBlock>
       );
+    }
     case "working":
       return <WorkingTimelineRow row={row} />;
     case "event":
