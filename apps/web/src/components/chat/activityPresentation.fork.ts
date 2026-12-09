@@ -217,7 +217,12 @@ export function deriveProcessGroupRows(
 ) {
   const result: MessagesTimelineRow[] = [];
   const statusCounts = new Map<string, number>();
-  let boundary = "start";
+  // Rows before any boundary belong to a turn the history window cut off. Keyed by the first
+  // row's group, they keep their ids while it runs and never hand them to the rows earlier
+  // history puts first.
+  const head = rows[0];
+  const headKey = head && "groupId" in head && head.groupId ? head.groupId : head?.id;
+  let boundary = `start:${headKey ?? ""}`;
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
     if (row.kind === "working" || row.kind === "turn-fold") {
