@@ -1201,7 +1201,11 @@ describe("buildThreadFeed", () => {
   it("moves a cached row to its attempt when the row's node arrives after it", () => {
     const rootNodeId = NodeId.make("root");
     const nodeId = NodeId.make("late");
-    const attempts = [{ id: RunAttemptId.make("attempt-1"), runId, rootNodeId }] as ReadonlyArray<
+    // A second attempt, since an item without its node falls back to a run's only attempt.
+    const attempts = [
+      { id: RunAttemptId.make("attempt-1"), runId, rootNodeId },
+      { id: RunAttemptId.make("attempt-2"), runId, rootNodeId: NodeId.make("root-2") },
+    ] as ReadonlyArray<
       Partial<OrchestrationV2RunAttempt>
     > as ReadonlyArray<OrchestrationV2RunAttempt>;
     const node = (id: NodeId, status: "running" | "completed") =>
