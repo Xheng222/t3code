@@ -598,6 +598,10 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
   );
   const nodeById = new Map((input.nodes ?? []).map((node) => [node.id, node] as const));
   const planById = new Map((input.plans ?? []).map((plan) => [plan.id, plan] as const));
+  // History pages carry items without their nodes; a run's only attempt still owns them.
+  const onlyAttemptByRunId = new Map<RunId, OrchestrationV2RunAttempt | null>();
+  for (const attempt of input.attempts ?? [])
+    onlyAttemptByRunId.set(attempt.runId, onlyAttemptByRunId.has(attempt.runId) ? null : attempt);
 
   const resolveAttempt = (item: OrchestrationV2TurnItem): TimelineAttempt | undefined => {
     if (item.nodeId === null || item.runId === null) return undefined;
@@ -608,7 +612,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       const directAttempt = attemptByRootNodeId.get(nodeId);
       if (directAttempt?.runId === item.runId) return directAttempt;
       const node = nodeById.get(nodeId);
-      if (node === undefined) return undefined;
+      if (node === undefined) return onlyAttemptByRunId.get(item.runId) ?? undefined;
       const rootAttempt = attemptByRootNodeId.get(node.rootNodeId);
       if (rootAttempt?.runId === item.runId) return rootAttempt;
       nodeId = node.parentNodeId;

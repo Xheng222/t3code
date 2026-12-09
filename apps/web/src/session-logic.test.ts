@@ -1018,6 +1018,72 @@ describe("V2 session presentation", () => {
     expect(next.entries.at(-1)?.attempt?.status).toBe("superseded");
     expect(previous.entries.at(-1)?.attempt?.status).toBe("running");
   });
+
+  it("gives items paged without their nodes their run's only attempt", () => {
+    const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+    const threadId = ThreadId.make("thread-paged");
+    const providerInstanceId = ProviderInstanceId.make("claude-default");
+    const providerThreadId = ProviderThreadId.make("provider-thread-paged");
+    const attempt = (runId: RunId, ordinal: number): OrchestrationV2RunAttempt => ({
+      id: RunAttemptId.make(`${runId}:attempt-${ordinal}`),
+      runId,
+      attemptOrdinal: ordinal,
+      rootNodeId: NodeId.make(`${runId}:root-${ordinal}`),
+      providerInstanceId,
+      providerThreadId,
+      providerTurnId: null,
+      reason: "initial",
+      status: "completed",
+      startedAt: now,
+      completedAt: now,
+    });
+    const single = RunId.make("run-single");
+    const retried = RunId.make("run-retried");
+    const attempts = [attempt(single, 1), attempt(retried, 1), attempt(retried, 2)];
+    const item = (runId: RunId, nodeId: string, ordinal: number): OrchestrationV2TurnItem => ({
+      id: TurnItemId.make(`item-${ordinal}`),
+      threadId,
+      runId,
+      nodeId: NodeId.make(nodeId),
+      providerThreadId,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal,
+      status: "completed",
+      title: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "assistant_message",
+      messageId: MessageId.make(`message-${ordinal}`),
+      text: `Reply ${ordinal}`,
+      streaming: false,
+    });
+    const items = [
+      item(single, `${single}:root-1`, 0),
+      item(single, "node-paged-tool", 1),
+      item(retried, "node-paged-retry", 2),
+    ];
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: items.map((turnItem, position) => ({
+        position,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: turnItem.id,
+        item: turnItem,
+      })),
+      optimisticMessages: [],
+      attempts,
+      nodes: [],
+    });
+
+    expect(entries.map((entry) => entry.attempt?.id)).toEqual([
+      attempts[0]!.id,
+      attempts[0]!.id,
+      undefined,
+    ]);
+  });
 });
 
 describe("native provider presentation in the v2 timeline", () => {
