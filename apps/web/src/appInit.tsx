@@ -125,6 +125,7 @@ function startClientAppearance(): void {
       previous.fontSizeInterface !== settings.fontSizeInterface ||
       previous.fontSizePrompt !== settings.fontSizePrompt ||
       previous.fontSizeCode !== settings.fontSizeCode ||
+      previous.fontWeightInterface !== settings.fontWeightInterface ||
       previous.fontSmoothing !== settings.fontSmoothing ||
       previousSeparateFonts !== separateFonts
     ) {
@@ -135,6 +136,7 @@ function startClientAppearance(): void {
         sizeInterface: settings.fontSizeInterface,
         sizePrompt: settings.fontSizePrompt,
         sizeCode: settings.fontSizeCode,
+        weightInterface: settings.fontWeightInterface,
         smoothing: settings.fontSmoothing,
         separate: separateFonts,
       });
