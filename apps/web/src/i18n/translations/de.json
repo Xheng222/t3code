@@ -1,6 +1,8 @@
 {
   "aba00bc39c08e837": ["Bereits hinzugefügt auf ", ["environments"]],
   "6b938dd7b55e7e27": ["Nicht verfügbar auf ", ["environments"]],
+  "1253f7115c5085c3": "Interface font weight",
+  "b0c1298c14c036a4": "font weight bold light",
   "6b4232163a47c123": "Shell",
   "1957f6a28a7aa726": "terminal shell program executable path nu nushell bash zsh fish pwsh powershell cmd",
   "3320d7f38737835c": "Programm, das neue Terminals starten, als Name oder vollständiger Pfad ohne Argumente, etwa nu oder pwsh. Leer lassen, um die Standard-Shell zu verwenden.",

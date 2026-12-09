@@ -44,6 +44,7 @@ const clientSettings: ClientSettings = {
   fontSizeInterface: 16,
   fontSizePrompt: 14,
   fontSizeTerminal: 12,
+  fontWeightInterface: 400,
   fontSmoothing: true,
   glassOpacity: 80,
   onboardingCompletedAt: null,
