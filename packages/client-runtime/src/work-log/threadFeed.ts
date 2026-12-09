@@ -3423,12 +3423,19 @@ export function buildThreadFeed(
     | Map<OrchestrationV2ExecutionNode["id"], OrchestrationV2RunAttempt>
     | undefined;
   let nodeById: Map<OrchestrationV2ExecutionNode["id"], OrchestrationV2ExecutionNode> | undefined;
+  // History pages carry items without their nodes; a run's only attempt still owns them.
+  let onlyAttemptIdByRunId: Map<RunId, RunAttemptId | null> | undefined;
   const resolveAttemptId = (item: OrchestrationV2TurnItem): RunAttemptId | null => {
     if (!hasAttempts || item.nodeId === null || item.runId === null) return null;
     if (attemptByRootNodeId === undefined) {
       attemptByRootNodeId = new Map();
+      onlyAttemptIdByRunId = new Map();
       for (const attempt of options?.attempts ?? []) {
         attemptByRootNodeId.set(attempt.rootNodeId, attempt);
+        onlyAttemptIdByRunId.set(
+          attempt.runId,
+          onlyAttemptIdByRunId.has(attempt.runId) ? null : attempt.id,
+        );
       }
       nodeById = new Map();
       for (const node of options?.nodes ?? []) {
@@ -3438,7 +3445,7 @@ export function buildThreadFeed(
     const firstAttempt = attemptByRootNodeId.get(item.nodeId);
     if (firstAttempt?.runId === item.runId) return firstAttempt.id;
     let node = nodeById!.get(item.nodeId);
-    if (node === undefined) return null;
+    if (node === undefined) return onlyAttemptIdByRunId!.get(item.runId) ?? null;
     const firstRootAttempt = attemptByRootNodeId.get(node.rootNodeId);
     if (firstRootAttempt?.runId === item.runId) return firstRootAttempt.id;
     let nodeId = node.parentNodeId;
@@ -3449,7 +3456,7 @@ export function buildThreadFeed(
       const directAttempt = attemptByRootNodeId.get(nodeId);
       if (directAttempt?.runId === item.runId) return directAttempt.id;
       node = nodeById!.get(nodeId);
-      if (node === undefined) return null;
+      if (node === undefined) return onlyAttemptIdByRunId!.get(item.runId) ?? null;
       const rootAttempt = attemptByRootNodeId.get(node.rootNodeId);
       if (rootAttempt?.runId === item.runId) return rootAttempt.id;
       nodeId = node.parentNodeId;
