@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -123,24 +124,56 @@ describe("cooperative thread cache encoding", () => {
     }),
   );
 
-  it.effect("writes versions that clients without deferred-turn folds discard", () =>
+  it.effect("writes versions that older clients discard, and discards theirs", () =>
     Effect.gen(function* () {
-      // Clients before deferred-turn folds read only 5 (full) and 6 (compact). They would open
-      // a `deferredTurn` anchor as a work-only fold and hide its replies.
-      const preDeferredTurnVersions = [5, 6];
+      // Clients before deferred-turn folds read only 5 (full) and 6 (compact); they would open a
+      // `deferredTurn` anchor as a work-only fold and hide its replies. Through 7 and 8, records
+      // dropped the marker of reasoning clipped to a preview, which then never loaded in full.
+      const older = { full: [5, 7], compact: [6, 8] };
       const projection = projectionWith(8);
       for (const format of ["full", "compact"] as const) {
         const payload = Option.getOrThrow(
           yield* makeStoredThreadSnapshotEncoder({ format })(stored(projection)),
         );
         const record = JSON.parse(payload) as { schemaVersion: number };
-        expect(preDeferredTurnVersions).not.toContain(record.schemaVersion);
-        // Their records hold no deferred-turn folds, so this client still reads them.
-        const legacy = JSON.stringify({
-          ...record,
-          schemaVersion: format === "full" ? 5 : 6,
-        });
-        expect((yield* decodeStoredThreadSnapshot(legacy)).snapshot.projection).toEqual(projection);
+        for (const version of older[format]) {
+          expect(record.schemaVersion).not.toBe(version);
+          const legacy = JSON.stringify({ ...record, schemaVersion: version });
+          expect(Exit.isFailure(yield* Effect.exit(decodeStoredThreadSnapshot(legacy)))).toBe(true);
+        }
+      }
+    }),
+  );
+
+  it.effect("keeps the marker of reasoning clipped to a preview", () =>
+    Effect.gen(function* () {
+      const { message: _message, ...base } = notice(0);
+      const clipped = {
+        ...base,
+        type: "reasoning" as const,
+        text: "Clipped…",
+        textOmitted: true as const,
+        streaming: false,
+      };
+      const projection: OrchestrationV2ThreadProjection = {
+        ...v2Projection,
+        turnItems: [clipped],
+        visibleTurnItems: [
+          {
+            position: 0,
+            visibility: "local",
+            sourceThreadId: v2ThreadId,
+            sourceItemId: clipped.id,
+            item: clipped,
+          },
+        ],
+      };
+      for (const format of ["full", "compact"] as const) {
+        const payload = Option.getOrThrow(
+          yield* makeStoredThreadSnapshotEncoder({ format })(stored(projection)),
+        );
+        const decoded = yield* decodeStoredThreadSnapshot(payload);
+        expect(decoded.snapshot.projection.turnItems).toEqual([clipped]);
       }
     }),
   );
