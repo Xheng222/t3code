@@ -1,12 +1,15 @@
 import {
   DEFAULT_CODE_FONT_SIZE,
   DEFAULT_INTERFACE_FONT_SIZE,
+  DEFAULT_INTERFACE_FONT_WEIGHT,
   DEFAULT_PROMPT_FONT_SIZE,
   MAX_CODE_FONT_SIZE,
   MAX_INTERFACE_FONT_SIZE,
+  MAX_INTERFACE_FONT_WEIGHT,
   MAX_PROMPT_FONT_SIZE,
   MIN_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
+  MIN_INTERFACE_FONT_WEIGHT,
   MIN_PROMPT_FONT_SIZE,
 } from "@t3tools/contracts";
 
@@ -65,11 +68,15 @@ export interface AppearanceFontPreferences {
   readonly sizeInterface: number;
   readonly sizePrompt: number;
   readonly sizeCode: number;
+  readonly weightInterface: number;
   readonly smoothing: boolean;
   readonly separate: boolean;
 }
 
-/** Interface size sets the root; prompt and code use pixels to avoid double scaling. */
+/**
+ * Interface size and weight scale text through CSS variables and leave the root, so spacing and
+ * layout keep their size. Prompt and code sizes are pixels.
+ */
 export function applyAppearanceFontVariables(
   root: HTMLElement,
   preferences: AppearanceFontPreferences,
@@ -98,7 +105,15 @@ export function applyAppearanceFontVariables(
     root.style.setProperty("--list-marker-sans", `${(markerWidth / PROBE_FONT_SIZE).toFixed(3)}em`);
   }
 
-  root.style.fontSize = `${clampInterfaceFontSize(preferences.sizeInterface)}px`;
+  root.style.fontSize = `${DEFAULT_INTERFACE_FONT_SIZE}px`;
+  root.style.setProperty(
+    "--text-scale",
+    String(clampInterfaceFontSize(preferences.sizeInterface) / DEFAULT_INTERFACE_FONT_SIZE),
+  );
+  root.style.setProperty(
+    "--font-weight-shift",
+    String(clampInterfaceFontWeight(preferences.weightInterface) - DEFAULT_INTERFACE_FONT_WEIGHT),
+  );
   root.style.setProperty(
     "--font-size-prompt",
     preferences.separate ? `${clampPromptFontSize(preferences.sizePrompt)}px` : "var(--text-sm)",
@@ -125,6 +140,15 @@ function clampInterfaceFontSize(value: number): number {
     MIN_INTERFACE_FONT_SIZE,
     MAX_INTERFACE_FONT_SIZE,
     DEFAULT_INTERFACE_FONT_SIZE,
+  );
+}
+
+function clampInterfaceFontWeight(value: number): number {
+  return clampFontSize(
+    value,
+    MIN_INTERFACE_FONT_WEIGHT,
+    MAX_INTERFACE_FONT_WEIGHT,
+    DEFAULT_INTERFACE_FONT_WEIGHT,
   );
 }
 

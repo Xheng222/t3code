@@ -1,4 +1,6 @@
 {
+  "1253f7115c5085c3": "Interface font weight",
+  "b0c1298c14c036a4": "font weight bold light",
   "6b4232163a47c123": "Powłoka",
   "1957f6a28a7aa726": "terminal shell program executable path nu nushell bash zsh fish pwsh powershell cmd",
   "3320d7f38737835c": "Program uruchamiany w nowych terminalach, podany jako nazwa lub pełna ścieżka bez argumentów, na przykład nu lub pwsh. Zostaw puste, aby użyć powłoki domyślnej.",
