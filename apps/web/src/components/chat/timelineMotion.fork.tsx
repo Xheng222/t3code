@@ -49,6 +49,14 @@ function retainDepartures(
   };
 }
 
+function keepsAnyRow(
+  previous: readonly MessagesTimelineRow[],
+  next: readonly MessagesTimelineRow[],
+) {
+  const nextIds = new Set(next.map((row) => row.id));
+  return previous.some((row) => nextIds.has(row.id));
+}
+
 export function useTimelineMotionRows(
   source: MessagesTimelineRow[],
   identity: string,
@@ -67,11 +75,12 @@ export function useTimelineMotionRows(
     (!animate && state.exits.size > 0)
   ) {
     const first = state.source[0]?.id;
+    // Loading earlier history can re-key or fold the old leading rows, so any kept row counts.
     const prepended =
       state.identity === identity &&
       first !== undefined &&
       source[0]?.id !== first &&
-      source.some((row) => row.id === first);
+      keepsAnyRow(state.source, source);
     const retained =
       state.identity === identity && animate && !prepended
         ? retainDepartures(state.rows, source)

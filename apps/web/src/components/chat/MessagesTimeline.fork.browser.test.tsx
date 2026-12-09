@@ -704,32 +704,75 @@ describe("MessagesTimeline work rows", () => {
 });
 
 describe("MessagesTimeline messages", () => {
-  it("preserves the visible message when earlier history is prepended", async () => {
-    const props = baseProps();
-    const entries = Array.from({ length: 20 }, (_, index) =>
-      message(`Context ${index}\n\n${"Conversation details. ".repeat(12)}`, {}, `context-${index}`),
-    );
-    const earlier = Array.from({ length: 6 }, (_, index) =>
-      message(`Earlier ${index}\n\n${"Conversation details. ".repeat(12)}`, {}, `earlier-${index}`),
-    );
-    const timeline = (items: Entry[]) => (
-      <MessagesTimeline {...props} liveFollowEnabled={false} timelineEntries={items} />
-    );
-    await using screen = await render(timeline(entries), {
-      container: timelineContainer("400px"),
-    });
-    await act(() => props.listRef.current!.scrollToIndex({ index: 8, animated: false }));
-    const top = props.listRef.current!.getState().elementAtIndex(8)!.getBoundingClientRect().top;
-    await screen.rerender(timeline([...earlier, ...entries]));
-    await vi.waitFor(() => {
-      const state = props.listRef.current!.getState();
-      const index = state.indexByKey("entry-context-8")!;
-      const after = state.elementAtIndex(index)!.getBoundingClientRect().top;
-      // LegendList anchors to the browser's whole-pixel scroll offset, so a fractional row top
-      // can land up to a pixel away.
-      expect(Math.abs(after - top)).toBeLessThan(1);
-    });
-  });
+  /** The end of a finished turn whose start lies before the loaded history. */
+  const cutTurn = (name: string) => {
+    const runId = RunId.make(`${name}-run`);
+    return [
+      work(`${name}-step`, { runId, label: "Ran check", tone: "tool" }),
+      message(`${name} done`, { role: "assistant", runId }, `${name}-final`),
+    ];
+  };
+  it.each([
+    { opening: "with a message", head: [], earlierHead: [], earlierTail: [] },
+    {
+      // Each page opens inside a turn, whose rows re-key once the page before it loads.
+      opening: "inside a turn",
+      head: cutTurn("cut"),
+      earlierHead: cutTurn("older"),
+      earlierTail: [message("Cut prompt", { runId: RunId.make("cut-run") }, "cut-prompt")],
+    },
+  ])(
+    "preserves the visible message when earlier history opening $opening is prepended",
+    async ({ head, earlierHead, earlierTail }) => {
+      const props = baseProps();
+      const entries = [
+        ...head,
+        ...Array.from({ length: 20 }, (_, index) =>
+          message(
+            `Context ${index}\n\n${"Conversation details. ".repeat(12)}`,
+            {},
+            `context-${index}`,
+          ),
+        ),
+      ];
+      const earlier = [
+        ...earlierHead,
+        ...Array.from({ length: 6 }, (_, index) =>
+          message(
+            `Earlier ${index}\n\n${"Conversation details. ".repeat(12)}`,
+            {},
+            `earlier-${index}`,
+          ),
+        ),
+        ...earlierTail,
+      ];
+      const timeline = (items: Entry[]) => (
+        <MessagesTimeline {...props} liveFollowEnabled={false} timelineEntries={items} />
+      );
+      await using screen = await render(timeline(entries), {
+        container: timelineContainer("400px"),
+      });
+      const rowTop = () => {
+        const state = props.listRef.current!.getState();
+        return state.elementAtIndex(state.indexByKey("entry-context-8")!)!.getBoundingClientRect()
+          .top;
+      };
+      await act(() =>
+        props.listRef.current!.scrollToIndex({
+          index: props.listRef.current!.getState().indexByKey("entry-context-8")!,
+          animated: false,
+        }),
+      );
+      const top = rowTop();
+      await screen.rerender(timeline([...earlier, ...entries]));
+      await vi.waitFor(() => {
+        const after = rowTop();
+        // LegendList anchors to the browser's whole-pixel scroll offset, so a fractional row top
+        // can land up to a pixel away.
+        expect(Math.abs(after - top)).toBeLessThan(1);
+      });
+    },
+  );
 
   it("lets the current turn fill the viewport after a send, a revisit, and a resize", async () => {
     const props = baseProps();
