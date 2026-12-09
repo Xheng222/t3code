@@ -190,6 +190,14 @@ export const InterfaceFontSize = Schema.Int.check(
 export type InterfaceFontSize = typeof InterfaceFontSize.Type;
 export const DEFAULT_INTERFACE_FONT_SIZE: InterfaceFontSize = 16;
 
+export const MIN_INTERFACE_FONT_WEIGHT = 300;
+export const MAX_INTERFACE_FONT_WEIGHT = 500;
+export const InterfaceFontWeight = Schema.Int.check(
+  Schema.isBetween({ minimum: MIN_INTERFACE_FONT_WEIGHT, maximum: MAX_INTERFACE_FONT_WEIGHT }),
+);
+export type InterfaceFontWeight = typeof InterfaceFontWeight.Type;
+export const DEFAULT_INTERFACE_FONT_WEIGHT: InterfaceFontWeight = 400;
+
 export const MIN_PROMPT_FONT_SIZE = 12;
 export const MAX_PROMPT_FONT_SIZE = 20;
 export const PromptFontSize = Schema.Int.check(
@@ -524,6 +532,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   fontSizeTerminal: TerminalFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TERMINAL_FONT_SIZE)),
+  ),
+  fontWeightInterface: InterfaceFontWeight.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_WEIGHT)),
   ),
   fontFamilyCode: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   fontFamilyComposer: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -2527,6 +2538,7 @@ export const ClientSettingsPatch = Schema.Struct({
   fontSizePrompt: Schema.optionalKey(PromptFontSize),
   fontSizeCode: Schema.optionalKey(CodeFontSize),
   fontSizeTerminal: Schema.optionalKey(TerminalFontSize),
+  fontWeightInterface: Schema.optionalKey(InterfaceFontWeight),
   fontFamilyCode: Schema.optionalKey(FontFamilyPreference),
   fontFamilyComposer: Schema.optionalKey(FontFamilyPreference),
   fontFamilySans: Schema.optionalKey(FontFamilyPreference),

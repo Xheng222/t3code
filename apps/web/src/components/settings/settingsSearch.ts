@@ -473,7 +473,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "interface-font",
     title: msg("Interface font"),
     to: "/settings/appearance",
-    searchTerms: [msg("typography family size system sans")],
+    searchTerms: [msg("typography family size system sans"), msg("font weight bold light")],
   },
   {
     id: "prompt-font",
