@@ -4,10 +4,12 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_CODE_FONT_SIZE,
   MAX_INTERFACE_FONT_SIZE,
+  MAX_INTERFACE_FONT_WEIGHT,
   MAX_PROMPT_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
   MIN_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
+  MIN_INTERFACE_FONT_WEIGHT,
   MIN_PROMPT_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
 } from "@t3tools/contracts/settings";
@@ -43,6 +45,23 @@ import {
   revealSettingsSearchTarget,
   useSearchableSetting,
 } from "./settingsSearch";
+
+const INTERFACE_FONT_WEIGHTS = Array.from(
+  { length: (MAX_INTERFACE_FONT_WEIGHT - MIN_INTERFACE_FONT_WEIGHT) / 50 + 1 },
+  (_, index) => MIN_INTERFACE_FONT_WEIGHT + index * 50,
+);
+
+function FontWeightSample({ weight }: { readonly weight: number }) {
+  return (
+    <span className="flex items-baseline gap-1.5">
+      <span style={{ fontWeight: weight }}>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- weight sample glyph; the number carries the meaning */}
+        {"Aa"}
+      </span>
+      <span className="tabular-nums">{weight}</span>
+    </span>
+  );
+}
 
 let fontDefaultFamilies: { readonly sans: string | null; readonly code: string | null } | undefined;
 
@@ -87,6 +106,7 @@ function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
         updateSettings({
           fontFamilySans: DEFAULT_UNIFIED_SETTINGS.fontFamilySans,
           fontSizeInterface: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
+          fontWeightInterface: DEFAULT_UNIFIED_SETTINGS.fontWeightInterface,
         })
       }
       size={{
@@ -96,6 +116,12 @@ function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
         value: settings.fontSizeInterface,
         defaultValue: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
         onChange: (fontSizeInterface) => updateSettings({ fontSizeInterface }),
+      }}
+      weight={{
+        label: gt`Interface font weight`,
+        value: settings.fontWeightInterface,
+        defaultValue: DEFAULT_UNIFIED_SETTINGS.fontWeightInterface,
+        onChange: (fontWeightInterface) => updateSettings({ fontWeightInterface }),
       }}
       {...(preview !== undefined ? { preview } : {})}
     />
@@ -397,6 +423,7 @@ function FontFamilySettingsRow({
   onReset,
   requireMonospace = false,
   size,
+  weight,
 }: {
   id?: string;
   title: string;
@@ -413,6 +440,12 @@ function FontFamilySettingsRow({
     label: string;
     min: number;
     max: number;
+    value: number;
+    defaultValue: number;
+    onChange: (v: number) => void;
+  };
+  weight?: {
+    label: string;
     value: number;
     defaultValue: number;
     onChange: (v: number) => void;
@@ -469,7 +502,9 @@ function FontFamilySettingsRow({
     onReset();
   };
   const resetAction =
-    value !== defaultValue || size.value !== size.defaultValue ? (
+    value !== defaultValue ||
+    size.value !== size.defaultValue ||
+    (weight !== undefined && weight.value !== weight.defaultValue) ? (
       <SettingResetButton ariaLabel={resetLabel} onClick={resetToDefault} />
     ) : null;
   const fontEnumeration = useFontEnumeration();
@@ -563,6 +598,29 @@ function FontFamilySettingsRow({
           )}
         </SelectPopup>
       </Select>
+      {weight ? (
+        <Select
+          value={String(weight.value)}
+          onValueChange={(next) => {
+            if (typeof next !== "string") return;
+            const parsed = Number(next);
+            if (INTERFACE_FONT_WEIGHTS.includes(parsed)) weight.onChange(parsed);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-22 shrink-0" aria-label={weight.label}>
+            <SelectValue>
+              <FontWeightSample weight={weight.value} />
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {INTERFACE_FONT_WEIGHTS.map((option) => (
+              <SelectItem hideIndicator key={option} value={String(option)}>
+                <FontWeightSample weight={option} />
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      ) : null}
     </div>
   );
   return (
