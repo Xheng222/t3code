@@ -2925,6 +2925,13 @@ export function buildThreadFeed(
     (options?.attempts ?? []).map((attempt) => [attempt.rootNodeId, attempt] as const),
   );
   const nodeById = new Map((options?.nodes ?? []).map((node) => [node.id, node] as const));
+  // History pages carry items without their nodes; a run's only attempt still owns them.
+  const onlyAttemptIdByRunId = new Map<RunId, RunAttemptId | null>();
+  for (const attempt of options?.attempts ?? [])
+    onlyAttemptIdByRunId.set(
+      attempt.runId,
+      onlyAttemptIdByRunId.has(attempt.runId) ? null : attempt.id,
+    );
   const resolveAttemptId = (item: OrchestrationV2TurnItem): RunAttemptId | null => {
     if (item.nodeId === null || item.runId === null) return null;
     let nodeId: OrchestrationV2ExecutionNode["id"] | null = item.nodeId;
@@ -2934,7 +2941,7 @@ export function buildThreadFeed(
       const directAttempt = attemptByRootNodeId.get(nodeId);
       if (directAttempt?.runId === item.runId) return directAttempt.id;
       const node = nodeById.get(nodeId);
-      if (node === undefined) return null;
+      if (node === undefined) return onlyAttemptIdByRunId.get(item.runId) ?? null;
       const rootAttempt = attemptByRootNodeId.get(node.rootNodeId);
       if (rootAttempt?.runId === item.runId) return rootAttempt.id;
       nodeId = node.parentNodeId;
