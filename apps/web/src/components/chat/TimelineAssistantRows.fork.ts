@@ -1,5 +1,5 @@
 import { use, useState } from "react";
-import { useTimelineSettling } from "./timelineMotion.fork";
+import { useRowPresentationPending, useTimelineSettling } from "./timelineMotion.fork";
 import { TimelineRowActivityCtx, TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { ForkTimelineRowCtx } from "./timelineRowContext.fork";
 
@@ -14,6 +14,7 @@ export function useForkAssistantText(
   const ctx = use(TimelineRowCtx);
   const forkCtx = use(ForkTimelineRowCtx);
   const { latestRunId } = use(TimelineRowActivityCtx);
+  const presentationPending = useRowPresentationPending();
   const immediate =
     ctx.findActive ||
     ctx.citationRequest?.citation.messageId === row.message.id ||
@@ -24,9 +25,7 @@ export function useForkAssistantText(
   // Height animations target heights measured when they start, so paced text waits until they settle.
   const settling = useTimelineSettling(
     !immediate &&
-      (Boolean(row.message.streaming) ||
-        forkCtx.pendingAssistantMessages.has(row.message.id) ||
-        heldText !== incomingText),
+      (Boolean(row.message.streaming) || presentationPending || heldText !== incomingText),
   );
   const paused = forkCtx.presentationPaused || settling;
   if (!paused && heldText !== incomingText) setHeldText(incomingText);

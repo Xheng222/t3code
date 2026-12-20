@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { workLogEntryIsToolLike, type TimelineEntry } from "../../session-logic";
 import type { ChatMessage } from "../../types";
-import { messageIsSteer } from "./MessagesTimeline.logic";
+import { messageIsSteer, type MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 function isProcessContent(entry: TimelineEntry) {
   if (entry.kind === "message") return entry.message.role === "assistant";
@@ -128,6 +128,9 @@ export function useTurnPresentation({
       ),
     ),
     pending: new Set<string>(),
+    // Replies revealing while their source streams. The source already marks them as presenting, so
+    // joining renders nothing; they turn pending as it ends.
+    live: new Set<string>(),
     startedRuns: new Set<RunId>(),
   });
   const [state, setState] = useState(createVisit);
@@ -152,26 +155,44 @@ export function useTurnPresentation({
     paused && held.identity === identity && !immediate
       ? holdTurnContent(source, held.entries)
       : source;
+  const ended = entries.flatMap((entry) =>
+    entry.kind === "message" &&
+    !entry.message.streaming &&
+    visit.live.has(entry.message.id) &&
+    !visit.pending.has(entry.message.id)
+      ? [entry.message.id]
+      : [],
+  );
+  if (ended.length > 0) {
+    visit = { ...visit, pending: new Set([...visit.pending, ...ended]) };
+    setState(visit);
+  }
   const onPendingChange = useStableCallback(
     (messageId: string, pending: boolean, textLength: number) => {
+      const source = entries.find(
+        (candidate) => candidate.kind === "message" && candidate.message.id === messageId,
+      );
+      const message = source?.kind === "message" ? source.message : undefined;
+      if (!pending) visit.live.delete(messageId);
+      else if (message?.streaming) visit.live.add(messageId);
       setState((current) => {
         if (current.identity !== identity) return current;
+        if (pending && message?.streaming) {
+          if (!message.runId || current.startedRuns.has(message.runId)) return current;
+          return { ...current, startedRuns: new Set([...current.startedRuns, message.runId]) };
+        }
         if (
           current.pending.has(messageId) === pending &&
           (pending || current.completed.get(messageId) === textLength)
         )
           return current;
-        const entry = entries.find(
-          (candidate) => candidate.kind === "message" && candidate.message.id === messageId,
-        );
-        if (!entry && !current.pending.has(messageId)) return current;
+        if (!message && !current.pending.has(messageId)) return current;
         const nextPending = new Set(current.pending);
         const completed = new Map(current.completed);
         const startedRuns = new Set(current.startedRuns);
         if (pending) {
           nextPending.add(messageId);
-          if (entry?.kind === "message" && entry.message.runId)
-            startedRuns.add(entry.message.runId);
+          if (message?.runId) startedRuns.add(message.runId);
         } else {
           nextPending.delete(messageId);
           completed.set(messageId, textLength);
@@ -207,4 +228,34 @@ export function useTurnPresentation({
     entries: admittedEntries,
     presentingRunIds: immediate ? new Set<RunId>() : presentingRunIds,
   };
+}
+
+function createRevealingRowsProjector() {
+  const revealing = new WeakMap<MessagesTimelineRow, MessagesTimelineRow>();
+  let last: {
+    source: MessagesTimelineRow[];
+    pending: ReadonlySet<string>;
+    rows: MessagesTimelineRow[];
+  } | null = null;
+  return (source: MessagesTimelineRow[], pending: ReadonlySet<string>) => {
+    if (last?.source === source && last.pending === pending) return last.rows;
+    const reveals = (row: MessagesTimelineRow) =>
+      row.kind === "message" && pending.has(row.message.id);
+    const rows = source.some(reveals)
+      ? source.map((row) => {
+          if (!reveals(row)) return row;
+          const own = revealing.get(row) ?? { ...row };
+          revealing.set(row, own);
+          return own;
+        })
+      : source;
+    last = { source, pending, rows };
+    return rows;
+  };
+}
+
+/** Gives the row of each pending reply an identity of its own, so only it renders for the change. */
+export function useRevealingRows(source: MessagesTimelineRow[], pending: ReadonlySet<string>) {
+  const [project] = useState(createRevealingRowsProjector);
+  return project(source, pending);
 }

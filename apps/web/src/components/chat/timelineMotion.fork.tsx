@@ -19,10 +19,14 @@ type TimelineMotion = ReturnType<typeof createTimelineLayout>;
 const MotionRowContext = createContext<{
   motion: TimelineMotion;
   id: string;
+  presentationPending: boolean;
 } | null>(null);
+
+const NO_EXITS: ReadonlySet<string> = new Set();
 
 function retainDepartures(
   previous: readonly MessagesTimelineRow[],
+  previousExits: ReadonlySet<string>,
   next: readonly MessagesTimelineRow[],
 ) {
   const nextIds = new Set(next.map((row) => row.id));
@@ -36,16 +40,18 @@ function retainDepartures(
       continue;
     }
     exits.add(row.id);
+    // The list renders only rows with a new identity, so a row gets one as its exit starts.
+    const exiting = previousExits.has(row.id) ? row : { ...row };
     const departing = after.get(anchor);
-    if (departing) departing.push(row);
-    else after.set(anchor, [row]);
+    if (departing) departing.push(exiting);
+    else after.set(anchor, [exiting]);
   }
   return {
     rows: [
       ...(after.get(null) ?? []),
       ...next.flatMap((row) => [row, ...(after.get(row.id) ?? [])]),
     ],
-    exits,
+    exits: exits.size > 0 ? exits : NO_EXITS,
   };
 }
 
@@ -66,7 +72,7 @@ export function useTimelineMotionRows(
     identity,
     source,
     rows: source,
-    exits: new Set<string>(),
+    exits: NO_EXITS,
     prepended: false,
   });
   if (
@@ -83,8 +89,8 @@ export function useTimelineMotionRows(
       keepsAnyRow(state.source, source);
     const retained =
       state.identity === identity && animate && !prepended
-        ? retainDepartures(state.rows, source)
-        : { rows: source, exits: new Set<string>() };
+        ? retainDepartures(state.rows, state.exits, source)
+        : { rows: source, exits: NO_EXITS };
     setState({ identity, source, ...retained, prepended });
   }
   const [pins, setPins] = useState<ReadonlySet<string>>(() => new Set());
@@ -94,10 +100,11 @@ export function useTimelineMotionRows(
   const onExited = useStableCallback((ids: ReadonlySet<string>) => {
     setState((current) => {
       if (![...ids].some((id) => current.exits.has(id))) return current;
+      const exits = new Set([...current.exits].filter((id) => !ids.has(id)));
       return {
         ...current,
         rows: current.rows.filter((row) => !ids.has(row.id) || !current.exits.has(row.id)),
-        exits: new Set([...current.exits].filter((id) => !ids.has(id))),
+        exits: exits.size > 0 ? exits : NO_EXITS,
       };
     });
   });
@@ -135,6 +142,12 @@ export class TimelineMotionRow extends Component<RowProps> {
   private readonly element = createRef<HTMLDivElement>();
   private readonly content = createRef<HTMLDivElement>();
   private detach: (() => void) | undefined;
+  /** Kept while its fields hold, so a row's consumers render only for their own changes. */
+  private rowContext = {
+    motion: this.props.motion,
+    id: this.props.entry.id,
+    presentationPending: this.props.presentationPending,
+  };
 
   override componentDidMount() {
     this.register();
@@ -170,10 +183,16 @@ export class TimelineMotionRow extends Component<RowProps> {
     return presentationPending || (entry.kind === "message" && Boolean(entry.message.streaming));
   }
   override render() {
-    const { entry, motion, exiting, children } = this.props;
+    const { entry, motion, exiting, presentationPending, children } = this.props;
     const { id } = entry;
+    if (
+      this.rowContext.motion !== motion ||
+      this.rowContext.id !== id ||
+      this.rowContext.presentationPending !== presentationPending
+    )
+      this.rowContext = { motion, id, presentationPending };
     return (
-      <MotionRowContext value={{ motion, id }}>
+      <MotionRowContext value={this.rowContext}>
         <div
           ref={this.element}
           data-timeline-motion-row={id}
@@ -191,6 +210,11 @@ export class TimelineMotionRow extends Component<RowProps> {
 }
 
 const subscribeNothing = () => () => {};
+
+/** Whether the row's reply is still revealing after its source ended. */
+export function useRowPresentationPending() {
+  return use(MotionRowContext)?.presentationPending === true;
+}
 
 /** Whether row heights are animating or have just settled; rows that pass `false` never rerender for it. */
 export function useTimelineSettling(enabled: boolean) {

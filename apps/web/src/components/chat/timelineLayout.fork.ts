@@ -7,11 +7,17 @@ import type { TimelineViewport } from "./timelineViewport";
 type LayoutList = {
   getState: () => Pick<
     ReturnType<LegendListRef["getState"]>,
-    "indexByKey" | "sizeAtIndex" | "startBuffered" | "endBuffered"
+    | "contentLength"
+    | "endBuffered"
+    | "indexByKey"
+    | "positionAtIndex"
+    | "positionByKey"
+    | "sizeAtIndex"
+    | "startBuffered"
   >;
   setItemSize: LegendListRef["setItemSize"];
 };
-type MountedRow = { element: HTMLElement; content: HTMLElement; width: number };
+type MountedRow = { element: HTMLElement; content: HTMLElement; width: number; shift: number };
 type Indicator = { element: SVGSVGElement; angle: number; target: number };
 type Slide = { id: string; height: number };
 type WindowFrame = { height: number; fade: number };
@@ -38,6 +44,9 @@ type Region = {
 
 // Content that waits for the motion starts this long after it settles, as a step of its own.
 const SETTLE_BEAT_MS = 150;
+// The least the list renders past each end of the view: half its default `drawDistance`. Shorter
+// motion neither shows a row the list has not mounted nor takes one in view out of its buffer.
+const SHORT_TRAVEL = 125;
 // The list's `estimatedItemSize`, for a row neither mounted nor measured.
 const ESTIMATED_ROW_HEIGHT = 90;
 
@@ -59,6 +68,9 @@ export function createTimelineLayout({
 }) {
   const mounted = new Map<string, MountedRow>();
   const heights = new Map<string, number>();
+  // The size the list keeps for an animating row, at least its height on every frame, so frames
+  // commit nothing. What is below it moves up over the rest.
+  const boxes = new Map<string, number>();
   const measuredHeights = new Map<string, number>();
   const spaces = new Map<string, number>();
   const slides = new Map<HTMLElement, Slide & { offset: number }>();
@@ -86,6 +98,7 @@ export function createTimelineLayout({
   let exits: ReadonlySet<string> = new Set();
   let viewport: Pick<TimelineViewport, "scrollNode" | "layoutChanged"> | null = null;
   let list: LayoutList | null = null;
+  let readList: LayoutList["getState"] | null = null;
   let before: Map<string, number> | null = null;
   let region: Region | null = null;
   let frame: number | null = null;
@@ -148,6 +161,67 @@ export function createTimelineLayout({
     if (id && row && !finishing && animate())
       writeHeight(id, heights.get(id) ?? row.content.offsetHeight);
   };
+  /** How far up what follows `index` shows from where the list places it. */
+  const shiftAt = (index: number, indexByKey: (id: string) => number | undefined) => {
+    let shift = 0;
+    for (const [id, box] of boxes) {
+      const at = indexByKey(id);
+      if (at !== undefined && at < index) shift += (heights.get(id) ?? box) - box;
+    }
+    return shift;
+  };
+  /** The list's state with rows where they show, for what reads the list while rows animate. */
+  const shownState = <State extends ReturnType<LayoutList["getState"]>>(state: State): State => {
+    if (boxes.size === 0) return state;
+    const { contentLength, indexByKey, positionAtIndex, positionByKey, sizeAtIndex } = state;
+    const shown = new Map(
+      [...boxes.keys()].flatMap((id) => {
+        const index = indexByKey(id);
+        return index === undefined ? [] : [[index, heights.get(id)] as const];
+      }),
+    );
+    const shifted = (position: number | undefined, index: number | undefined) =>
+      position === undefined || index === undefined
+        ? position
+        : position + shiftAt(index, indexByKey);
+    return Object.assign(state, {
+      contentLength: contentLength + shiftAt(Infinity, indexByKey),
+      positionAtIndex: (index: number) => shifted(positionAtIndex(index), index),
+      positionByKey: (id: string) => shifted(positionByKey(id), indexByKey(id)),
+      sizeAtIndex: (index: number) => shown.get(index) ?? sizeAtIndex(index),
+    });
+  };
+  /** Moves rows and the end of the content to where they show, over properties React never sets. */
+  const writeShifts = () => {
+    if (!readList) return;
+    const { indexByKey } = readList();
+    let content: HTMLElement | null = null;
+    for (const [id, row] of mounted) {
+      const container = row.element.parentElement;
+      const index = indexByKey(id);
+      if (!container || index === undefined) continue;
+      content ??= container.parentElement;
+      const shift = shiftAt(index, indexByKey);
+      if (row.shift === shift) continue;
+      row.shift = shift;
+      container.style.translate = shift === 0 ? "" : `0 ${shift}px`;
+    }
+    if (!content) return;
+    const shift = shiftAt(Infinity, indexByKey);
+    content.style.maxHeight =
+      shift === 0 ? "" : `${Number.parseFloat(content.style.height) + shift}px`;
+    content.style.overflowY = shift === 0 ? "" : "clip";
+  };
+  const writeSize = (id: string) => {
+    const state = readList?.();
+    const index = state?.indexByKey(id);
+    const height = Math.max(heights.get(id) ?? 0, boxes.get(id) ?? 0);
+    if (index === undefined || state?.sizeAtIndex(index) === height) return;
+    list?.setItemSize(id, {
+      height,
+      width: mounted.get(id)?.width ?? viewport?.scrollNode.clientWidth ?? 0,
+    });
+  };
   const writeHeight = (id: string, height: number, space = spaces.get(id) ?? 0) => {
     const row = mounted.get(id);
     const rounded = Math.max(0, Math.round(height));
@@ -169,19 +243,22 @@ export function createTimelineLayout({
             ? `linear-gradient(to ${fromTop ? "top" : "bottom"}, black calc(100% - ${feather}px), transparent)`
             : "";
     }
-    if (heights.get(id) === rounded && (!row || row.element.style.height === `${rounded}px`))
+    const rest = (boxes.get(id) ?? 0) - rounded;
+    const margin = rest > 0 ? `${rest}px` : "";
+    if (
+      heights.get(id) === rounded &&
+      (!row ||
+        (row.element.style.height === `${rounded}px` && row.element.style.marginBottom === margin))
+    )
       return;
     heights.set(id, rounded);
     controlled.add(id);
     if (row) {
       row.element.style.height = `${rounded}px`;
+      row.element.style.marginBottom = margin;
       row.element.style.overflow = "clip";
     }
-    if (list && list.getState().indexByKey(id) !== undefined)
-      list.setItemSize(id, {
-        height: rounded,
-        width: row?.width ?? viewport?.scrollNode.clientWidth ?? 0,
-      });
+    writeSize(id);
   };
   const writeAngle = (indicator: Indicator, angle: number) => {
     indicator.angle = angle;
@@ -192,6 +269,7 @@ export function createTimelineLayout({
   };
   const releaseRow = (row: MountedRow) => {
     row.element.style.height = "";
+    row.element.style.marginBottom = "";
     row.element.style.overflow = "";
     row.element.style.maskImage = "";
   };
@@ -293,12 +371,15 @@ export function createTimelineLayout({
     before = null;
     settleIndicators();
     const departing = exits;
+    const boxed = [...boxes.keys()];
+    const scrollTop = viewport?.scrollNode.scrollTop;
     flushSync(() => {
       if (departing.size > 0) onExited(departing);
       for (const callback of settled) callback();
       settled.clear();
       onPins(new Set());
     });
+    writeShifts();
     const rows = [...controlled].flatMap((id) => {
       const row = mounted.get(id);
       return row ? [{ id, row }] : [];
@@ -312,27 +393,22 @@ export function createTimelineLayout({
     }
     clearTrims();
     caps.clear();
+    boxes.clear();
     for (const { row } of rows) releaseRow(row);
-    const measured = rows.map(({ id, row }) => ({
-      id,
-      height: row.content.offsetHeight,
-      width: row.width,
-    }));
-    for (const { id, height, width } of measured) {
+    const measured = rows.map(({ id, row }) => ({ id, height: row.content.offsetHeight }));
+    for (const { id, height } of measured) {
       heights.set(id, height);
       measuredHeights.set(id, height);
-      const index = list?.getState().indexByKey(id);
-      if (index !== undefined && list?.getState().sizeAtIndex(index) !== height)
-        list?.setItemSize(id, { height, width });
     }
     for (const id of departing) heights.delete(id);
-    if (skippedOpening > 0 && viewport) {
-      const node = viewport.scrollNode;
-      const target = node.scrollTop + skippedOpening;
-      node.scrollTop = target;
-      // The list grows its content box after it commits the new size, so the end can clamp.
-      if (node.scrollTop < target - 0.5) queueMicrotask(() => (node.scrollTop = target));
-    }
+    flushSync(() => {
+      for (const id of new Set([...measured.map((row) => row.id), ...boxed])) writeSize(id);
+    });
+    writeShifts();
+    // The rows already show where these sizes put them, so the list has nothing to make up for.
+    if (boxed.length > 0 && viewport && viewport.scrollNode.scrollTop !== scrollTop)
+      viewport.scrollNode.scrollTop = scrollTop ?? 0;
+    if (skippedOpening > 0 && viewport) viewport.scrollNode.scrollTop += skippedOpening;
     spaces.clear();
     entering = new Set();
     preparing = null;
@@ -381,6 +457,7 @@ export function createTimelineLayout({
       });
     for (const { indicator, from, to } of job.indicators)
       writeAngle(indicator, from + (to - from) * progress);
+    writeShifts();
     viewport?.layoutChanged(t < 1);
     if (t < 1) frame = requestAnimationFrame(paint);
     else finish();
@@ -504,6 +581,10 @@ export function createTimelineLayout({
     }
     const regionRows = changed.length > 0 ? display.slice(changed[0], changed.at(-1)! + 1) : [];
     const keys = regionRows.map((item) => item.id);
+    const top = viewport?.scrollNode.getBoundingClientRect().top ?? 0;
+    // Past the view's top, the list scrolls to keep the next row in place as it takes each size.
+    const inView =
+      (mounted.get(keys[0] ?? "")?.element.getBoundingClientRect().top ?? -Infinity) >= top;
     const survivors = new Map<string, { from: number; to: number; heldTo: number }>();
     const trailingSpaces = new Map<string, number>();
     const previousContentHeight = (id: string) =>
@@ -643,9 +724,29 @@ export function createTimelineLayout({
       duration: durationOf({ segments, survivors }),
       startedAt: null,
     };
-    onPins(new Set(keys.filter((id) => mounted.has(id))));
+    const travel = [...segments, ...survivors.values()].reduce(
+      (sum, { from, to }) => sum + Math.abs(to - from),
+      0,
+    );
+    const short = travel < SHORT_TRAVEL;
+    if (!short) onPins(new Set(keys.filter((id) => mounted.has(id))));
     if (frame !== null) cancelAnimationFrame(frame);
-    for (const id of keys) writeHeight(id, previous.get(id) ?? 0);
+    const boxed = [...boxes.keys()];
+    boxes.clear();
+    if (short && inView && keys.every((id) => mounted.has(id)))
+      for (const id of keys) {
+        const space = region.spaces.get(id);
+        const content = Math.max(previous.get(id) ?? 0, natural.get(id) ?? 0, target.get(id) ?? 0);
+        boxes.set(id, Math.round(content + Math.max(space?.from ?? 0, space?.to ?? 0)));
+      }
+    flushSync(() => {
+      for (const id of boxed) {
+        writeHeight(id, heights.get(id) ?? 0);
+        writeSize(id);
+      }
+      for (const id of keys) writeHeight(id, previous.get(id) ?? 0);
+    });
+    writeShifts();
     viewport?.layoutChanged(true);
     frame = requestAnimationFrame(paint);
     publishAnimating();
@@ -690,8 +791,11 @@ export function createTimelineLayout({
       job.duration = durationOf(job);
       if (skipAbove < current) shift(element, skipAbove);
       trims.set(id, { element, cut, above: skipAbove, opening: false });
+      // Read first: the shorter content can clamp the scroll at its end.
+      const scrollTop = viewport?.scrollNode.scrollTop ?? 0;
       writeHeight(id, current - cut);
-      if (skipAbove > 0 && viewport) viewport.scrollNode.scrollTop -= skipAbove;
+      writeShifts();
+      if (skipAbove > 0 && viewport) viewport.scrollNode.scrollTop = scrollTop - skipAbove;
     },
     /**
      * Ends an opening row at its visible part: `above` will be scrolled past once it has opened,
@@ -778,6 +882,8 @@ export function createTimelineLayout({
         heights.clear();
         measuredHeights.clear();
         spaces.clear();
+        boxes.clear();
+        writeShifts();
         clearSlides();
         clearTrims();
         caps.clear();
@@ -814,6 +920,9 @@ export function createTimelineLayout({
     ) {
       viewport = nextViewport;
       list = nextList;
+      const ownState = nextList.getState;
+      readList = () => ownState();
+      nextList.getState = () => shownState(ownState());
       const onVisibility = () => {
         if (!document.hidden) return;
         if (region || preparing?.size) finish();
@@ -825,18 +934,21 @@ export function createTimelineLayout({
         if (frame !== null) cancelAnimationFrame(frame);
         frame = null;
         publishSettling(false);
+        nextList.getState = ownState;
         viewport = null;
         list = null;
+        readList = null;
       };
     },
     register(id: string, element: HTMLElement, content: HTMLElement) {
-      const row = { element, content, width: element.offsetWidth };
+      const row = { element, content, width: element.offsetWidth, shift: 0 };
       mounted.set(id, row);
       measuredHeights.set(id, content.offsetHeight);
       if ((!desiredIds.has(id) || entering.has(id)) && initialized && animate())
         writeHeight(id, heights.get(id) ?? 0);
       else if (!before && !region) heights.set(id, content.offsetHeight);
       if (region?.keys.includes(id)) writeHeight(id, heights.get(id) ?? 0);
+      if (boxes.size > 0) writeShifts();
       const stop = observeResize(content, () => {
         row.width = element.offsetWidth;
         naturalDirty = true;

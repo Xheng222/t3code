@@ -1877,7 +1877,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   ));
   const listExtraData = {
     identity: listIdentityKey,
-    rowCount: rows.length,
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
