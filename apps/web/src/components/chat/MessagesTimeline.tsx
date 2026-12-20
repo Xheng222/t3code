@@ -55,6 +55,7 @@ import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   forkTimelineItemType,
+  useEqualAlwaysRender,
   useForkTimeline,
   useForkTimelinePresentation,
   useForkTimelineSettle,
@@ -1080,13 +1081,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
       [...playingAudioRows].filter(([audio]) => audio.isConnected).map(([, rowId]) => rowId),
     ),
   ];
-  const alwaysRender =
+  const alwaysRender = useEqualAlwaysRender(
     alwaysRenderIndices.length === 0 && alwaysRenderKeys.length === 0
       ? undefined
       : {
           ...(alwaysRenderIndices.length === 0 ? {} : { indices: alwaysRenderIndices }),
           ...(alwaysRenderKeys.length === 0 ? {} : { keys: alwaysRenderKeys }),
-        };
+        },
+  );
   const [minimapHitStrip, setMinimapHitStrip] = useState({ left: 0, width: 0 });
   const minimapRef = useRef<ComponentRef<typeof TimelineMinimap>>(null);
   useImperativeHandle(turnNavigationRef, () => ({
@@ -1192,6 +1194,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
       refreshMinimap();
     });
   });
+  const flushMinimapRefresh = () => {
+    if (minimapRefreshFrameRef.current === null) return;
+    cancelAnimationFrame(minimapRefreshFrameRef.current);
+    minimapRefreshFrameRef.current = null;
+    refreshMinimap();
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the minimap skips refreshes until the restore commits, and the restore can land without a scroll event
   useLayoutEffect(() => {
@@ -1456,6 +1464,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
       }
     }
     handleScroll();
+    // This runs in a frame that already laid out the new size, so the minimap needs no other.
+    flushMinimapRefresh();
   });
   const maintainScrollAtEnd =
     citationPositioning ||

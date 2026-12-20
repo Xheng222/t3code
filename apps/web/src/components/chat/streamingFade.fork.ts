@@ -1,64 +1,59 @@
 import { observeResize } from "../../lib/observeResize";
 
-type TextSegment = { node: Text; start: number; length: number; ends: number[] | undefined };
-type Rect = { left: number; top: number; right: number; bottom: number };
-type Cohort = { start: number; end: number; born: number };
-type Region = Rect & { color: string; born: number };
+export type Rect = { left: number; top: number; right: number; bottom: number };
+/** Text on one visual line, in the order it appears. */
+export type LinePiece = {
+  node: Text;
+  rect: Rect;
+  /** Whether nothing on the line shows before it. */
+  startsLine: boolean;
+  /** Milliseconds from the step's start until its first character starts to appear. */
+  delay: number;
+  duration: number;
+};
+type Veil = {
+  box: HTMLElement;
+  node: Text;
+  /** Where `node`'s element was, to notice the text under the veil moving. */
+  at: { left: number; top: number };
+  sweep: Animation;
+  rest: number;
+};
 
 export const STREAMING_FADE_DURATION_MS = 180;
-const LEVELS = [0.08, 0.22, 0.39, 0.56, 0.7, 0.8, 0.88, 0.94, 0.98, 1];
+// How much of the page still covers a character, from the moment it appears until it is clear.
+const COVER = [0.92, 0.78, 0.61, 0.44, 0.3, 0.2, 0.12, 0.06, 0.02, 0];
+// A sweep that reaches its end wakes the main thread for its last frames, so it lasts longer and is
+// removed with the next step or the cleanup.
+const HOLD_MS = 2000;
+// Inline code's padding and border reach this far around its text.
+const PADDING = { x: 6, y: 3 };
 
-export function attachStreamingFade(root: HTMLElement) {
+const isInline = (css: CSSStyleDeclaration) => css.display.startsWith("inline");
+
+/**
+ * Fades text in under veils of the page's color. Each covers one line and slides off it at the
+ * pace of the text, behind a soft edge, on the compositor: between lines, no frame reaches the
+ * main thread. The text itself keeps its layer, and with it its subpixel rendering.
+ */
+export function createStreamingFade(root: HTMLElement) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const pixel = document.createElement("canvas");
   pixel.width = pixel.height = 1;
   const parser = pixel.getContext("2d", { willReadFrequently: true });
-  if (!parser) return;
   const colors = new Map<string, { alpha: number; rgb: string }>();
-  let cohorts: Cohort[] = [];
-  let regions: Region[] = [];
-  let previous: number | undefined;
-  let lastUpdate = performance.now();
-  let lastPaint = -Infinity;
-  let frame: number | undefined;
-  let queued = false;
-  let disposed = false;
-  let canvas: HTMLCanvasElement | undefined;
-  let context: CanvasRenderingContext2D | null = null;
+  let veils: Veil[] = [];
+  let overlay: HTMLElement | null = null;
+  let cleanup: ReturnType<typeof setTimeout> | undefined;
   let width = 0;
-  let height = 0;
-  let top = 0;
-  let measured: { width: number; height: number } | undefined;
-
-  function clear() {
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    frame = undefined;
-    cohorts = [];
-    regions = [];
-    if (canvas) {
-      canvas.hidden = true;
-      canvas.width = canvas.height = 0;
-    }
-  }
-
-  function schedule() {
-    if (frame !== undefined || queued || !regions.length) return;
-    queued = true;
-    // Let newly published text take precedence over a fade frame.
-    queueMicrotask(() => {
-      queued = false;
-      if (!disposed && regions.length && frame === undefined)
-        frame = requestAnimationFrame(animate);
-    });
-  }
 
   const sample = (...fills: string[]) => {
-    parser.clearRect(0, 0, 1, 1);
+    parser!.clearRect(0, 0, 1, 1);
     for (const fill of fills) {
-      parser.fillStyle = fill;
-      parser.fillRect(0, 0, 1, 1);
+      parser!.fillStyle = fill;
+      parser!.fillRect(0, 0, 1, 1);
     }
-    return parser.getImageData(0, 0, 1, 1).data;
+    return parser!.getImageData(0, 0, 1, 1).data;
   };
 
   function parse(color: string) {
@@ -71,58 +66,41 @@ export function attachStreamingFade(root: HTMLElement) {
     return value;
   }
 
-  function paint(now: number) {
-    lastPaint = now;
-    regions = regions.filter((item) => now - item.born < STREAMING_FADE_DURATION_MS);
-    if (!regions.length || !canvas || !context) return clear();
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-    for (const rect of regions) {
-      const progress =
-        Math.max(0, Math.min(1, (now - rect.born) / STREAMING_FADE_DURATION_MS)) *
-        (LEVELS.length - 1);
-      const index = Math.floor(progress);
-      const level =
-        LEVELS[index]! + ((LEVELS[index + 1] ?? 1) - LEVELS[index]!) * (progress - index);
-      context.clearRect(rect.left, rect.top - top, rect.right - rect.left, rect.bottom - rect.top);
-      context.globalAlpha = 1 - level;
-      context.fillStyle = rect.color;
-      context.fillRect(rect.left, rect.top - top, rect.right - rect.left, rect.bottom - rect.top);
-    }
-    schedule();
+  const placeOf = (node: Text, bounds: Rect) => {
+    const { left, top } = node.parentElement!.getBoundingClientRect();
+    return { left: left - bounds.left, top: top - bounds.top };
+  };
+  const stale = (veil: Veil, bounds: Rect) => {
+    if (!root.contains(veil.node) || remaining(veil) <= 0) return true;
+    const { left, top } = placeOf(veil.node, bounds);
+    return Math.abs(left - veil.at.left) > 1 || Math.abs(top - veil.at.top) > 1;
+  };
+  const remaining = (veil: Veil) =>
+    (veil.rest - Number(veil.sweep.currentTime ?? 0)) / veil.sweep.playbackRate;
+
+  function drop(leaving: (veil: Veil) => boolean) {
+    veils = veils.filter((veil) => {
+      if (!leaving(veil)) return true;
+      veil.sweep.cancel();
+      veil.box.remove();
+      return false;
+    });
   }
 
-  function animate() {
-    frame = undefined;
-    const now = performance.now();
-    if (now - lastPaint >= 1000 / 60 - 1) paint(now);
-    else schedule();
+  function clear() {
+    clearTimeout(cleanup);
+    drop(() => true);
   }
 
-  function update(segments: TextSegment[], shown: number) {
-    const now = performance.now();
-    const selection = window.getSelection();
-    const selected =
-      selection &&
-      !selection.isCollapsed &&
-      selection.rangeCount > 0 &&
-      selection.getRangeAt(0).intersectsNode(root);
-    const skip = previous === undefined || shown < previous || motion.matches || selected;
-    if (skip) clear();
-    else if (shown > previous!)
-      cohorts.push({
-        start: Math.max(previous!, shown - 512),
-        end: shown,
-        born: now - Math.min(50, now - lastUpdate) / 2,
-      });
-    previous = shown;
-    lastUpdate = now;
-    cohorts = cohorts.filter((item) => now - item.born < STREAMING_FADE_DURATION_MS);
-    if (!cohorts.length) return clear();
+  function scheduleCleanup() {
+    clearTimeout(cleanup);
+    if (veils.length === 0) return;
+    cleanup = setTimeout(clear, Math.max(0, ...veils.map(remaining)) + 20);
+  }
 
+  /** Reads styles once per step. Text is covered only over a color the page shows plainly. */
+  function measureStyles() {
     const bounds = root.getBoundingClientRect();
-    measured = { width: bounds.width, height: bounds.height };
     const styles = new Map<Element, CSSStyleDeclaration>();
     const backgrounds = new Map<Element, string | undefined>();
     const clips = new Map<Element, Rect | undefined>();
@@ -134,14 +112,28 @@ export function attachStreamingFade(root: HTMLElement) {
       }
       return value;
     };
+    const block = (node: Text) => {
+      let element = node.parentElement;
+      while (element && element !== root && isInline(style(element)))
+        element = element.parentElement;
+      return element;
+    };
+    /** Whether the page shows through what `element` paints, as at the faded edges of a table. */
+    const translucent = (element: Element | null): boolean =>
+      element !== null &&
+      element !== root &&
+      (Number(style(element).opacity) < 1 ||
+        style(element).maskImage !== "none" ||
+        translucent(element.parentElement));
     const background = (element: Element | null): string | undefined => {
-      if (!element) return;
+      if (!element || !parser) return;
       if (backgrounds.has(element)) return backgrounds.get(element);
       const css = style(element);
       let value: string | undefined;
       if (css.backgroundImage === "none") {
         const own = parse(css.backgroundColor);
-        if (own.alpha === 255) value = own.rgb;
+        if (own.alpha && root.contains(element) && translucent(element)) value = undefined;
+        else if (own.alpha === 255) value = own.rgb;
         else {
           value = background(element.parentElement);
           if (value && own.alpha) {
@@ -161,12 +153,10 @@ export function attachStreamingFade(root: HTMLElement) {
       if (
         !parent ||
         (element !== root &&
-          (Number(css.opacity) < 1 ||
-            css.filter !== "none" ||
+          (css.filter !== "none" ||
             css.mixBlendMode !== "normal" ||
             css.transform !== "none" ||
-            css.backdropFilter !== "none" ||
-            css.maskImage !== "none"))
+            css.backdropFilter !== "none"))
       ) {
         clips.set(element, undefined);
         return;
@@ -190,70 +180,93 @@ export function attachStreamingFade(root: HTMLElement) {
       clips.set(element, value);
       return value;
     };
-    regions = [];
-    for (const cohort of cohorts)
-      for (const segment of segments) {
-        const start = Math.max(cohort.start, segment.start) - segment.start;
-        const end = Math.min(cohort.end, segment.start + segment.length) - segment.start;
-        if (end <= start || !segment.node.parentElement) continue;
-        const color = background(segment.node.parentElement);
-        if (!color) continue;
-        const range = document.createRange();
-        range.setStart(segment.node, segment.ends ? segment.ends[start]! : start);
-        range.setEnd(segment.node, segment.ends ? segment.ends[end]! : end);
-        const clipped = clip(segment.node.parentElement);
-        if (!clipped) continue;
-        for (const rect of range.getClientRects()) {
-          if (
-            rect.bottom <= 0 ||
-            rect.top >= innerHeight ||
-            rect.right <= 0 ||
-            rect.left >= innerWidth
-          )
-            continue;
-          const left = Math.max(rect.left, clipped.left) - bounds.left;
-          const right = Math.min(rect.right, clipped.right) - bounds.left;
-          const y = Math.max(rect.top, clipped.top) - bounds.top;
-          const bottom = Math.min(rect.bottom, clipped.bottom) - bounds.top;
-          if (right > left && bottom > y)
-            regions.push({ left, right, top: y, bottom, color, born: cohort.born });
-        }
-      }
-    if (!regions.length) return clear();
-    top = Math.min(...regions.map((rect) => rect.top));
-    height = Math.max(...regions.map((rect) => rect.bottom)) - top;
+    const selection = window.getSelection();
+    const selected =
+      selection && !selection.isCollapsed && selection.rangeCount > 0
+        ? selection.getRangeAt(0)
+        : null;
+    return {
+      bounds,
+      /** What covers `node`'s line, or null when it can only appear at once. */
+      cover: (node: Text) => {
+        const element = block(node);
+        if (!element || motion.matches || selected?.intersectsNode(node)) return null;
+        const color = background(element);
+        const area = clip(element);
+        return color && area ? { color, area, rtl: style(element).direction === "rtl" } : null;
+      },
+    };
+  }
+
+  /** Covers the lines a step just put in the DOM and starts to uncover them. */
+  function add(pieces: readonly LinePiece[], elapsed: number) {
+    const { bounds, cover } = measureStyles();
+    const leaving = new Set(veils.filter((veil) => stale(veil, bounds)));
     width = bounds.width;
-    if (!canvas) {
-      canvas = document.createElement("canvas");
-      canvas.dataset.streamingFadeOverlay = "";
-      canvas.setAttribute("aria-hidden", "true");
-      canvas.style.cssText = "position:absolute;left:0;pointer-events:none;z-index:1;width:100%";
-      // A small software surface avoids allocating a GPU canvas context for this overlay.
-      context = canvas.getContext("2d", { willReadFrequently: true });
+    // Read everything before writing, so a step lays out once.
+    const covered = pieces.map((piece) => ({
+      ...piece,
+      covering: cover(piece.node),
+      at: placeOf(piece.node, bounds),
+    }));
+    drop((veil) => leaving.has(veil));
+    for (const { node, rect, startsLine, delay, duration, covering, at } of covered) {
+      if (!covering || duration <= 0) continue;
+      const { color, area, rtl } = covering;
+      const before = startsLine ? PADDING.x : 0;
+      const left = Math.max(rect.left - (rtl ? PADDING.x : before), area.left);
+      const right = Math.min(rect.right + (rtl ? before : PADDING.x), area.right);
+      const top = Math.max(rect.top - PADDING.y, area.top);
+      const bottom = Math.min(rect.bottom + PADDING.y, area.bottom);
+      if (right <= left || bottom <= top) continue;
+      if (bottom <= 0 || top >= innerHeight) continue;
+      const length = rect.right - rect.left;
+      const edge = (length / duration) * STREAMING_FADE_DURATION_MS;
+      const box = document.createElement("div");
+      box.style.cssText = `position:absolute;overflow:hidden;left:${left - bounds.left}px;top:${top - bounds.top}px;width:${right - left}px;height:${bottom - top}px`;
+      const veil = document.createElement("div");
+      const stops = COVER.map(
+        (cover, index) =>
+          `${color.replace(")", ` / ${cover})`)} ${(1 - index / (COVER.length - 1)) * edge}px`,
+      ).toReversed();
+      const start = rtl ? right - rect.right : rect.left - left;
+      veil.style.cssText = `position:absolute;top:0;bottom:0;${rtl ? "right" : "left"}:${start}px;width:${edge + length + PADDING.x}px;background:linear-gradient(to ${rtl ? "left" : "right"},${stops.join(",")},${color} ${edge}px)`;
+      box.append(veil);
+      if (!overlay) {
+        overlay = document.createElement("div");
+        overlay.dataset.streamingFadeOverlay = "";
+        overlay.setAttribute("aria-hidden", "true");
+        overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:1";
+      }
+      overlay.append(box);
+      const travel = duration + STREAMING_FADE_DURATION_MS;
+      const direction = rtl ? -1 : 1;
+      const end = `translateX(${length * direction}px)`;
+      // Setting the animation's time instead would move it to the main thread.
+      const wait = delay - elapsed;
+      const sweep = veil.animate(
+        [
+          { transform: `translateX(${-edge * direction}px)` },
+          { transform: end, offset: travel / (travel + HOLD_MS) },
+          { transform: end },
+        ],
+        { duration: travel + HOLD_MS, delay: wait, fill: "both" },
+      );
+      veils.push({ box, node, at, sweep, rest: wait + travel });
     }
-    if (!context) return clear();
-    if (canvas.parentElement !== root) root.append(canvas);
-    const scale = Math.min(devicePixelRatio || 1, 2);
-    const pixelsWide = Math.ceil(width * scale);
-    const pixelsHigh = Math.max(canvas.height, Math.ceil((height * scale) / 32) * 32);
-    if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
-    if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
-    canvas.style.top = `${top}px`;
-    canvas.style.height = `${height}px`;
-    canvas.hidden = false;
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    frame = undefined;
-    paint(performance.now());
+    if (overlay && veils.length > 0 && overlay.parentElement !== root) root.append(overlay);
+    scheduleCleanup();
   }
 
   const onSelection = () => {
     const selection = window.getSelection();
-    if (selection && !selection.isCollapsed) clear();
+    if (veils.length === 0 || !selection || selection.isCollapsed || selection.rangeCount === 0)
+      return;
+    if (selection.getRangeAt(0).intersectsNode(root)) clear();
   };
-  const events = ["pointerdown", "wheel", "scroll", "keydown"] as const;
+  const events = ["pointerdown", "scroll", "keydown"] as const;
   for (const event of events) root.addEventListener(event, clear, { capture: true, passive: true });
   document.addEventListener("selectionchange", onSelection);
-  window.addEventListener("resize", clear);
   motion.addEventListener("change", clear);
   const theme = new MutationObserver(clear);
   theme.observe(document.documentElement, {
@@ -262,25 +275,27 @@ export function attachStreamingFade(root: HTMLElement) {
   });
   const stopResize = observeResize(root, (entries) => {
     const box = entries[0]?.borderBoxSize[0];
-    if (
-      box &&
-      measured &&
-      (Math.abs(box.inlineSize - measured.width) > 1 ||
-        Math.abs(box.blockSize - measured.height) > 1)
-    )
-      clear();
+    if (veils.length === 0 || !box) return;
+    if (Math.abs(box.inlineSize - width) > 1) return clear();
+    const bounds = root.getBoundingClientRect();
+    const leaving = new Set(veils.filter((veil) => stale(veil, bounds)));
+    drop((veil) => leaving.has(veil));
   });
   return {
-    update,
+    add,
+    clear,
+    owns: (node: Node) => overlay !== null && (node === overlay || overlay.contains(node)),
+    accelerate(factor: number) {
+      for (const { sweep } of veils) sweep.updatePlaybackRate(sweep.playbackRate * factor);
+      scheduleCleanup();
+    },
     dispose: () => {
-      disposed = true;
       clear();
-      canvas?.remove();
+      overlay?.remove();
       stopResize();
       theme.disconnect();
       for (const event of events) root.removeEventListener(event, clear, true);
       document.removeEventListener("selectionchange", onSelection);
-      window.removeEventListener("resize", clear);
       motion.removeEventListener("change", clear);
     },
   };

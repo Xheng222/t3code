@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { createTimelineLayout } from "./timelineLayout.fork";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import type { TimelineNavigation, TimelineViewport } from "./timelineViewport";
 
 /** A viewport and a layout coordinator over a list of `rows()`, without navigation or RPCs. */
 async function mountLayout(
@@ -12,6 +13,7 @@ async function mountLayout(
     animate?: () => boolean;
     onExited?: () => void;
     viewportStyle?: CSSProperties;
+    layoutChanged?: (viewport: HTMLElement) => void;
   },
 ) {
   const screen = cleanup.use(
@@ -24,28 +26,55 @@ async function mountLayout(
   cleanup.use(fakeTimers());
   const viewport = screen.container.querySelector<HTMLDivElement>("[data-testid=viewport]")!;
   const sizes = new Map<string, number>();
+  const listContent = document.createElement("div");
+  viewport.append(listContent);
+  const positionOf = (index: number) =>
+    options
+      .rows()
+      .slice(0, index)
+      .reduce((top, row) => top + (sizes.get(row.id) ?? 0), 0);
+  const resize = () => {
+    listContent.style.height = `${positionOf(options.rows().length)}px`;
+  };
   const motion = createTimelineLayout({
     animate: options.animate ?? (() => true),
     onPins: () => {},
-    onExited: options.onExited ?? (() => {}),
+    onExited: () => {
+      options.onExited?.();
+      resize();
+    },
   });
+  const setItemSize = vi.fn((id: string, size: { height: number }) => {
+    sizes.set(id, size.height);
+    resize();
+  });
+  const list = {
+    getState: () => ({
+      startBuffered: 0,
+      endBuffered: options.rows().length - 1,
+      indexByKey: (id: string) => {
+        const index = options.rows().findIndex((row) => row.id === id);
+        return index < 0 ? undefined : index;
+      },
+      contentLength: positionOf(options.rows().length),
+      positionAtIndex: positionOf,
+      positionByKey: () => undefined,
+      sizeAtIndex: (index: number) => sizes.get(options.rows()[index]!.id) ?? 0,
+    }),
+    setItemSize,
+  };
+  const listeners = new Set<Parameters<TimelineViewport["subscribe"]>[0]>();
   cleanup.defer(
     motion.attach(
-      { scrollNode: viewport, layoutChanged: () => {} },
       {
-        getState: () => ({
-          startBuffered: 0,
-          endBuffered: options.rows().length - 1,
-          indexByKey: (id) => {
-            const index = options.rows().findIndex((row) => row.id === id);
-            return index < 0 ? undefined : index;
-          },
-          sizeAtIndex: (index) => sizes.get(options.rows()[index]!.id) ?? 0,
-        }),
-        setItemSize: (id, size) => {
-          sizes.set(id, size.height);
+        scrollNode: viewport,
+        layoutChanged: () => options.layoutChanged?.(viewport),
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
         },
       },
+      list,
     ),
   );
   const makeRow = (fill: number | HTMLElement) => {
@@ -54,10 +83,17 @@ async function mountLayout(
     if (typeof fill === "number") content.style.height = `${fill}px`;
     else content.append(fill);
     element.append(content);
-    viewport.append(element);
+    // A container of the list, which holds its margins.
+    const container = document.createElement("div");
+    container.style.display = "flow-root";
+    container.append(element);
+    listContent.append(container);
     return { element, content };
   };
-  return { viewport, motion, sizes, makeRow };
+  const navigate = (navigation: TimelineNavigation) => {
+    for (const listener of listeners) listener(navigation);
+  };
+  return { viewport, motion, list, sizes, makeRow, navigate };
 }
 
 it("preserves measured sizes through collapse and a delayed remount, and reopens rows that left unanimated from nothing", async () => {
@@ -67,27 +103,27 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
   const collapsed = [header];
   let data = expanded;
   let detachBody = () => {};
-  const headerHeightsAtExit: number[] = [];
+  const heightsAtExit: number[][] = [];
   let animating = true;
   await using cleanup = new AsyncDisposableStack();
   const { motion, sizes, makeRow } = await mountLayout(cleanup, {
     rows: () => data,
     animate: () => animating,
     onExited: () => {
-      headerHeightsAtExit.push(sizes.get(header.id)!);
+      heightsAtExit.push([headerDom.element.offsetHeight, bodyDom.element.offsetHeight]);
       detachBody();
       bodyDom.element.remove();
       data = collapsed;
       motion.setRows(data, data, new Set(), false);
     },
   });
-  sizes.set(header.id, 40).set(body.id, 120);
+  sizes.set(header.id, 40).set(body.id, 320);
   const headerDom = makeRow(40);
   const indicator = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   indicator.dataset.expanded = "true";
   headerDom.content.append(indicator);
   const angle = () => Number(indicator.style.transform.match(/rotate\((.*)deg\)/)?.[1]);
-  let bodyDom = makeRow(120);
+  let bodyDom = makeRow(320);
   cleanup.defer(motion.register(header.id, headerDom.element, headerDom.content));
   cleanup.defer(motion.registerIndicator(indicator));
   await act(() => {
@@ -101,8 +137,7 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
     motion.setRows(expanded, collapsed, new Set([body.id]), false);
   });
   await act(() => vi.advanceTimersByTimeAsync(400));
-  expect(sizes.get(body.id)).toBe(0);
-  expect(headerHeightsAtExit).toEqual([20]);
+  expect(heightsAtExit).toEqual([[20, 0]]);
   expect(angle()).toBe(0);
   await act(() => {
     motion.capture(header.id);
@@ -112,7 +147,7 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
   });
   await act(() => vi.advanceTimersByTimeAsync(500));
   expect(angle()).toBe(0);
-  bodyDom = makeRow(120);
+  bodyDom = makeRow(320);
   await act(() => {
     detachBody = motion.register(body.id, bodyDom.element, bodyDom.content);
   });
@@ -120,8 +155,8 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
   expect(bodyDom.element.style.height).toBe("0px");
   await act(() => vi.advanceTimersByTimeAsync(80));
   expect(bodyDom.element.offsetHeight).toBeGreaterThan(0);
-  expect(bodyDom.element.offsetHeight).toBeLessThan(120);
-  expect(Math.abs(bodyDom.element.offsetHeight / 120 - angle() / 90)).toBeLessThan(0.01);
+  expect(bodyDom.element.offsetHeight).toBeLessThan(320);
+  expect(Math.abs(bodyDom.element.offsetHeight / 320 - angle() / 90)).toBeLessThan(0.01);
   const partialHeight = bodyDom.element.offsetHeight;
   const partialAngle = angle();
   await act(() => {
@@ -139,7 +174,7 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
   expect(angle()).toBe(0);
   // A thread opening replaces rows without motion; a row it removed opens again from nothing.
   animating = false;
-  bodyDom = makeRow(120);
+  bodyDom = makeRow(320);
   await act(() => {
     data = expanded;
     motion.setRows(data, data, new Set(), false);
@@ -157,7 +192,7 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
     data = expanded;
     motion.setRows(data, data, new Set(), false);
   });
-  bodyDom = makeRow(120);
+  bodyDom = makeRow(320);
   await act(() => {
     detachBody = motion.register(body.id, bodyDom.element, bodyDom.content);
   });
@@ -448,6 +483,116 @@ it("opens and closes rows on both sides of a row that keeps its height together"
   expectTogether();
   await act(() => vi.advanceTimersByTimeAsync(500));
   expect(data).toBe(collapsed);
+});
+
+it("moves short motion without resizing the list on each frame, and reports rows where they show", async () => {
+  const rows: MessagesTimelineRow[] = ["reply", "following"].map((id) => ({
+    kind: "working",
+    id,
+    createdAt: null,
+  }));
+  await using cleanup = new AsyncDisposableStack();
+  const { viewport, motion, list, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => rows,
+  });
+  sizes.set("reply", 40).set("following", 60);
+  const reply = makeRow(40);
+  const following = makeRow(60);
+  cleanup.defer(motion.register("reply", reply.element, reply.content));
+  cleanup.defer(motion.register("following", following.element, following.content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  const followingTop = () =>
+    following.element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+  for (const [from, to] of [
+    [40, 120],
+    [120, 40],
+  ] as const) {
+    await act(() => {
+      motion.capture("reply");
+      reply.content.style.height = `${to}px`;
+      motion.layoutChanged();
+    });
+    expect(followingTop()).toBe(from);
+    list.setItemSize.mockClear();
+    for (let frame = 0; frame < 4; frame += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(32));
+      const top = followingTop();
+      expect(top).toBeGreaterThan(40);
+      expect(top).toBeLessThan(120);
+      expect(list.getState().sizeAtIndex(0)).toBe(top);
+      expect(list.getState().positionAtIndex(1)).toBe(top);
+      expect(list.getState().contentLength).toBe(top + 60);
+      expect(viewport.firstElementChild!.getBoundingClientRect().height).toBe(top + 60);
+    }
+    expect(list.setItemSize).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(followingTop()).toBe(to);
+    expect(sizes.get("reply")).toBe(to);
+  }
+});
+
+it("rolls a short row over the final layout, and goes on from what shows when interrupted", async () => {
+  const [header, tool, below] = ["header", "tool", "below"].map((id) => ({
+    kind: "working" as const,
+    id,
+    createdAt: null,
+  }));
+  let rows: MessagesTimelineRow[] = [header!];
+  let following = true;
+  await using cleanup = new AsyncDisposableStack();
+  const { viewport, motion, sizes, makeRow, navigate } = await mountLayout(cleanup, {
+    rows: () => rows,
+    viewportStyle: { height: 200, overflow: "auto" },
+    layoutChanged: (node) => {
+      if (following) queueMicrotask(() => node.scrollTo({ top: node.scrollHeight }));
+    },
+  });
+  sizes.set("header", 300);
+  const first = makeRow(300);
+  cleanup.defer(motion.register("header", first.element, first.content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  viewport.scrollTop = viewport.scrollHeight;
+  const top = () => first.element.getBoundingClientRect().top;
+  const start = top();
+  rows = [...rows, tool!];
+  const second = makeRow(60);
+  await act(() => {
+    motion.setRows(rows, rows, new Set(), false);
+    cleanup.defer(motion.register("tool", second.element, second.content));
+  });
+  const playing = viewport.getAnimations({ subtree: true });
+  expect(playing.length).toBeGreaterThan(0);
+  expect(sizes.get("tool")).toBe(60);
+  expect(top()).toBe(start);
+  for (const animation of playing) {
+    animation.pause();
+    animation.currentTime = 40;
+  }
+  const shown = top();
+  expect(shown).toBeLessThan(start);
+  expect(shown).toBeGreaterThan(start - 60);
+  following = false;
+  navigate({ source: "wheel", direction: "up" });
+  expect(Math.abs(top() - shown)).toBeLessThanOrEqual(1);
+  expect(viewport.getAnimations({ subtree: true })).toHaveLength(0);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(Math.abs(top() - shown)).toBeLessThanOrEqual(1);
+  expect(viewport.scrollHeight).toBe(360);
+
+  // A row that mounts meanwhile ends the move, and the layout keeps its height.
+  rows = [...rows, below!];
+  const last = makeRow(60);
+  await act(() => {
+    motion.setRows(rows, rows, new Set(), false);
+    cleanup.defer(motion.register("below", last.element, last.content));
+  });
+  expect(viewport.getAnimations({ subtree: true }).length).toBeGreaterThan(0);
+  const other = makeRow(0);
+  motion.register("other", other.element, other.content)();
+  expect(viewport.getAnimations({ subtree: true })).toHaveLength(0);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(viewport.scrollHeight).toBe(420);
+  expect(last.element.getBoundingClientRect().height).toBe(60);
 });
 
 it("replaces a run of rows in place, the old ones rolling up as the new ones roll out", async () => {

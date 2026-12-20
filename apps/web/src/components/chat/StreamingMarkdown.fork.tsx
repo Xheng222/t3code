@@ -9,8 +9,9 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import ChatMarkdown from "../ChatMarkdown";
 import { createStreamingPresentation } from "./streamingPresentation.fork";
-import { attachStreamingReveal } from "./streamingReveal.fork";
+import { createStreamingReveal } from "./streamingReveal.fork";
 import { STREAMING_FADE_DURATION_MS } from "./streamingFade.fork";
+import { useRowGrowth } from "./timelineMotion.fork";
 
 type Props = ComponentProps<typeof ChatMarkdown> & {
   messageId: string;
@@ -84,10 +85,17 @@ function PresentedMarkdown({
   const [presentation] = useState(() =>
     createStreamingPresentation(markdown.text, initiallyVisible),
   );
-  const pending = useSyncExternalStore(presentation.subscribePending, presentation.getPending);
+  const pending = useSyncExternalStore(presentation.subscribe, presentation.getPending);
+  const rendered = useSyncExternalStore(presentation.subscribe, presentation.getRendered);
   const root = useRef<HTMLDivElement>(null);
+  const onGrowth = useRowGrowth();
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const active = markdown.isStreaming === true || pending;
+  const streaming = markdown.isStreaming === true;
+  const active = streaming || pending;
+  const showsAll = immediate || reducedMotion;
+  // While text streams, Markdown renders a few lines ahead of the reveal, not every packet.
+  const text =
+    streaming && !showsAll && markdown.text.startsWith(rendered) ? rendered : markdown.text;
   const [retained, setRetained] = useState(active);
   if (active && !retained) setRetained(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the final characters finish fading before disposing the DOM presenter
@@ -97,7 +105,8 @@ function PresentedMarkdown({
     return () => clearTimeout(timer);
   }, [active, retained]);
   const onVisibility = useStableCallback(() => {
-    if (document.hidden) presentation.update(markdown.text, true);
+    if (document.hidden)
+      presentation.update(markdown.text, { renderedText: text, immediate: true });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the animation scheduler and flushes hidden-page content without background animation
   useLayoutEffect(() => {
@@ -107,15 +116,25 @@ function PresentedMarkdown({
       presentation.dispose();
     };
   }, [presentation, onVisibility]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the DOM reveal subscription only while text is arriving or draining
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the DOM reveal only while text is arriving or draining
   useLayoutEffect(() => {
     if (!retained || !root.current) return;
-    return attachStreamingReveal(root.current, presentation.subscribe, presentation.getProgress);
-  }, [retained, presentation]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies each committed source update before paint while presentation frames stay outside React
+    const reveal = createStreamingReveal(root.current, presentation.getShare, onGrowth);
+    const detach = presentation.attach(reveal);
+    return () => {
+      detach();
+      reveal.dispose();
+    };
+  }, [retained, presentation, onGrowth]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies each committed source update before paint while the reveal stays outside React
   useLayoutEffect(() => {
-    presentation.update(markdown.text, immediate || reducedMotion || document.hidden, paused);
-  }, [presentation, markdown.text, immediate, reducedMotion, paused]);
+    presentation.update(markdown.text, {
+      renderedText: text,
+      immediate: showsAll || document.hidden,
+      paused,
+      streaming,
+    });
+  }, [presentation, markdown.text, text, showsAll, paused, streaming]);
   const finishPresentation = useStableCallback(() =>
     onPendingChange(messageId, false, markdown.text.length),
   );
@@ -127,7 +146,7 @@ function PresentedMarkdown({
   }, [messageId, retained, markdown.text, presentation, onPendingChange]);
   return (
     <div ref={root} className="relative" data-streaming-presentation={retained ? "" : undefined}>
-      <ChatMarkdown {...markdown} />
+      <ChatMarkdown {...markdown} text={text} />
     </div>
   );
 }
