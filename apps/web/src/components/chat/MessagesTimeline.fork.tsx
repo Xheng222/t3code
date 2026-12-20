@@ -43,7 +43,7 @@ import {
 import type { WorkGroupViewState } from "./timelineRowContext";
 import { CHAT_TIMELINE_ANCHOR_OFFSET } from "./timelineScrollAnchoring";
 import { type TimelineViewport } from "./timelineViewport";
-import { useTurnPresentation } from "./turnPresentation.fork";
+import { useRevealingRows, useTurnPresentation } from "./turnPresentation.fork";
 import { useStableRows } from "./useTimelineRows";
 
 // Rows measured or resized above the viewport keep the reading position; row changes do not.
@@ -230,7 +230,7 @@ export function useForkTimeline(
       }
     }
   }
-  const stableRows = useStableRows(rawRows, identity);
+  const stableRows = useRevealingRows(useStableRows(rawRows, identity), visit.pending);
   const { rows, exits, motion, pins, prepended } = useTimelineMotionRows(
     stableRows,
     identity,
@@ -379,10 +379,8 @@ export function useForkTimeline(
     );
   });
   const rowState: ForkTimelineRowState = {
-    activityImmediate: immediate || settling,
     seenAssistantMessages: visit.seen,
     onPresentationPendingChange: presentation.onPresentationPendingChange,
-    pendingAssistantMessages: visit.pending,
     presentationPaused: paused,
     onWorkEntryToggle,
     onWindowToggle,
@@ -391,8 +389,11 @@ export function useForkTimeline(
   };
   const fork = {
     exits,
-    /** Everything the row frame reads beyond its row; the list re-renders rows when it changes. */
-    frameState: { rowState, exits },
+    /**
+     * What every row reads beyond its row: the list renders all of them when it changes. State of
+     * one row, such as exiting or still revealing, comes with a new identity for that row instead.
+     */
+    frameState: rowState,
     /** Kept mounted ahead of upstream's: motion's pinned rows, and a send's rows while it positions. */
     alwaysRenderKeys: [
       ...pins,

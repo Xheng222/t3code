@@ -24,40 +24,58 @@ async function mountLayout(
   cleanup.use(fakeTimers());
   const viewport = screen.container.querySelector<HTMLDivElement>("[data-testid=viewport]")!;
   const sizes = new Map<string, number>();
+  const listContent = document.createElement("div");
+  viewport.append(listContent);
+  const positionOf = (index: number) =>
+    options
+      .rows()
+      .slice(0, index)
+      .reduce((top, row) => top + (sizes.get(row.id) ?? 0), 0);
+  const resize = () => {
+    listContent.style.height = `${positionOf(options.rows().length)}px`;
+  };
   const motion = createTimelineLayout({
     animate: options.animate ?? (() => true),
     onPins: () => {},
-    onExited: options.onExited ?? (() => {}),
+    onExited: () => {
+      options.onExited?.();
+      resize();
+    },
   });
-  cleanup.defer(
-    motion.attach(
-      { scrollNode: viewport, layoutChanged: () => {} },
-      {
-        getState: () => ({
-          startBuffered: 0,
-          endBuffered: options.rows().length - 1,
-          indexByKey: (id) => {
-            const index = options.rows().findIndex((row) => row.id === id);
-            return index < 0 ? undefined : index;
-          },
-          sizeAtIndex: (index) => sizes.get(options.rows()[index]!.id) ?? 0,
-        }),
-        setItemSize: (id, size) => {
-          sizes.set(id, size.height);
-        },
+  const setItemSize = vi.fn((id: string, size: { height: number }) => {
+    sizes.set(id, size.height);
+    resize();
+  });
+  const list = {
+    getState: () => ({
+      startBuffered: 0,
+      endBuffered: options.rows().length - 1,
+      indexByKey: (id: string) => {
+        const index = options.rows().findIndex((row) => row.id === id);
+        return index < 0 ? undefined : index;
       },
-    ),
-  );
+      contentLength: positionOf(options.rows().length),
+      positionAtIndex: positionOf,
+      positionByKey: () => undefined,
+      sizeAtIndex: (index: number) => sizes.get(options.rows()[index]!.id) ?? 0,
+    }),
+    setItemSize,
+  };
+  cleanup.defer(motion.attach({ scrollNode: viewport, layoutChanged: () => {} }, list));
   const makeRow = (fill: number | HTMLElement) => {
     const element = document.createElement("div");
     const content = document.createElement("div");
     if (typeof fill === "number") content.style.height = `${fill}px`;
     else content.append(fill);
     element.append(content);
-    viewport.append(element);
+    // A container of the list, which holds its margins.
+    const container = document.createElement("div");
+    container.style.display = "flow-root";
+    container.append(element);
+    listContent.append(container);
     return { element, content };
   };
-  return { viewport, motion, sizes, makeRow };
+  return { viewport, motion, list, sizes, makeRow };
 }
 
 it("preserves measured sizes through collapse and a delayed remount, and reopens rows that left unanimated from nothing", async () => {
@@ -67,14 +85,14 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
   const collapsed = [header];
   let data = expanded;
   let detachBody = () => {};
-  const headerHeightsAtExit: number[] = [];
+  const heightsAtExit: number[][] = [];
   let animating = true;
   await using cleanup = new AsyncDisposableStack();
   const { motion, sizes, makeRow } = await mountLayout(cleanup, {
     rows: () => data,
     animate: () => animating,
     onExited: () => {
-      headerHeightsAtExit.push(sizes.get(header.id)!);
+      heightsAtExit.push([headerDom.element.offsetHeight, bodyDom.element.offsetHeight]);
       detachBody();
       bodyDom.element.remove();
       data = collapsed;
@@ -101,8 +119,7 @@ it("preserves measured sizes through collapse and a delayed remount, and reopens
     motion.setRows(expanded, collapsed, new Set([body.id]), false);
   });
   await act(() => vi.advanceTimersByTimeAsync(400));
-  expect(sizes.get(body.id)).toBe(0);
-  expect(headerHeightsAtExit).toEqual([20]);
+  expect(heightsAtExit).toEqual([[20, 0]]);
   expect(angle()).toBe(0);
   await act(() => {
     motion.capture(header.id);
@@ -448,6 +465,52 @@ it("opens and closes rows on both sides of a row that keeps its height together"
   expectTogether();
   await act(() => vi.advanceTimersByTimeAsync(500));
   expect(data).toBe(collapsed);
+});
+
+it("moves short motion without resizing the list on each frame, and reports rows where they show", async () => {
+  const rows: MessagesTimelineRow[] = ["reply", "following"].map((id) => ({
+    kind: "working",
+    id,
+    createdAt: null,
+  }));
+  await using cleanup = new AsyncDisposableStack();
+  const { viewport, motion, list, sizes, makeRow } = await mountLayout(cleanup, {
+    rows: () => rows,
+  });
+  sizes.set("reply", 40).set("following", 60);
+  const reply = makeRow(40);
+  const following = makeRow(60);
+  cleanup.defer(motion.register("reply", reply.element, reply.content));
+  cleanup.defer(motion.register("following", following.element, following.content));
+  await act(() => motion.setRows(rows, rows, new Set(), false));
+  const followingTop = () =>
+    following.element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+  for (const [from, to] of [
+    [40, 120],
+    [120, 40],
+  ] as const) {
+    await act(() => {
+      motion.capture("reply");
+      reply.content.style.height = `${to}px`;
+      motion.layoutChanged();
+    });
+    expect(followingTop()).toBe(from);
+    list.setItemSize.mockClear();
+    for (let frame = 0; frame < 4; frame += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(32));
+      const top = followingTop();
+      expect(top).toBeGreaterThan(40);
+      expect(top).toBeLessThan(120);
+      expect(list.getState().sizeAtIndex(0)).toBe(top);
+      expect(list.getState().positionAtIndex(1)).toBe(top);
+      expect(list.getState().contentLength).toBe(top + 60);
+      expect(viewport.firstElementChild!.getBoundingClientRect().height).toBe(top + 60);
+    }
+    expect(list.setItemSize).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(followingTop()).toBe(to);
+    expect(sizes.get("reply")).toBe(to);
+  }
 });
 
 it("replaces a run of rows in place, the old ones rolling up as the new ones roll out", async () => {
