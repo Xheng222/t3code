@@ -1,4 +1,5 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
+import { agentInstruction, type AgentInstructions } from "./agentInstructions.fork.ts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 import { AGENT_FEEDBACK_INSTRUCTIONS } from "./runtimeInstructions.ts";
 
@@ -15,6 +16,7 @@ const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_wi
 export interface T3CodeOrchestrationOptions {
   readonly themeRouting?: boolean;
   readonly widgetRouting?: boolean;
+  readonly instructions?: AgentInstructions | undefined;
 }
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
@@ -58,10 +60,21 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
 
-export const t3CodeOrchestrationInstructions = (options: T3CodeOrchestrationOptions = {}) => `
+const SECTION_IDS = ["delegation", "threads", "visuals"] as const;
 
-${t3CodeOrchestrationSections(true, options).join("\n\n")}
-`;
+/** The sections with the user's edits; one that is off is empty, so the others keep their place. */
+export const chosenOrchestrationSections = (
+  nativeSubagents: boolean | undefined,
+  { instructions, ...options }: T3CodeOrchestrationOptions,
+): ReadonlyArray<string> =>
+  t3CodeOrchestrationSections(nativeSubagents, options).map((section, index) =>
+    agentInstruction(instructions, SECTION_IDS[index]!, section),
+  );
+
+export const t3CodeOrchestrationInstructions = (options: T3CodeOrchestrationOptions = {}) => {
+  const sections = chosenOrchestrationSections(true, options).filter((section) => section !== "");
+  return sections.length === 0 ? "" : `\n\n${sections.join("\n\n")}\n`;
+};
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = t3CodeOrchestrationInstructions();
 

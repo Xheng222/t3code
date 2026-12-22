@@ -216,8 +216,24 @@ it.effect("resolves the checkpoint root without walking the workspace until turn
     assert.equal(lookups, 1);
     assert.equal(turn.cwd, checkpoint.cwd);
     assert.deepEqual(turn.workspace, trackedWorkspace);
-  }).pipe(Effect.provide(layerWithPolicy(undefined, { workspaceFolders })));
+  }).pipe(
+    Effect.provide(
+      layerWithPolicy(undefined, {
+        workspaceFolders,
+        settings: { agentInstructions: { workspaceFolders: { enabled: true } } },
+      }),
+    ),
+  );
 });
+
+it.effect("lists only the folders outside the project while its repository list is off", () =>
+  Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+    const { workspace } = yield* policy.resolve({ thread, modelSelection });
+    assert.deepEqual(workspace, { ...trackedWorkspace, folders: [trackedWorkspace.folders[1]!] });
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect(
   "hands a turn its checkout's forge variables, kept secret until an adapter reads them",

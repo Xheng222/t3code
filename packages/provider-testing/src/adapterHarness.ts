@@ -190,6 +190,7 @@ export interface OpenHarnessOptions {
   readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
   readonly initialTurnAllowsPromptSuggestions?: boolean;
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  readonly agentInstructions?: ProviderAdapter.ProviderAdapterOpenSessionInput["agentInstructions"];
   readonly backgroundCompaction?: Effect.Effect<boolean>;
   readonly resumeFromSession?: ProviderAdapter.ProviderAdapterOpenSessionInput["resumeFromSession"];
   readonly initialNativeThreadId?: string;
@@ -406,6 +407,9 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
     modelSelection: defaultModelSelection,
     runtimePolicy: defaultRuntimePolicy,
     initialTurnAllowsPromptSuggestions: options.initialTurnAllowsPromptSuggestions === true,
+    ...(options.agentInstructions === undefined
+      ? {}
+      : { agentInstructions: options.agentInstructions }),
     ...(options.promptSuggestions === undefined
       ? {}
       : { promptSuggestions: options.promptSuggestions }),

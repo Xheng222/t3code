@@ -62,6 +62,11 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import {
+  type AgentInstructions,
+  type InstructedAgent,
+  resolveAgentInstructions,
+} from "@t3tools/provider-core/agentInstructions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
@@ -614,6 +619,13 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.promptSuggestionsEnabled),
             Effect.orElseSucceed(() => false),
           );
+      const agentInstructionsFor = (agent: InstructedAgent) =>
+        Option.isNone(serverSettings)
+          ? Effect.succeed<AgentInstructions>({})
+          : serverSettings.value.getSettings.pipe(
+              Effect.map((settings) => resolveAgentInstructions(settings.agentInstructions, agent)),
+              Effect.orElseSucceed(() => resolveAgentInstructions({}, agent)),
+            );
       // Labs flag, read live: Codex picks it up when a thread loads, the others at once.
       const backgroundCompactionEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
@@ -4100,6 +4112,9 @@ export const layerWithOptions = (
                     initialTurnAllowsPromptSuggestions:
                       input.initialTurnAllowsPromptSuggestions === true,
                     promptSuggestions: promptSuggestionsEnabled,
+                    agentInstructions: agentInstructionsFor(
+                      adapter.driver === "codex" ? "codex" : "claude",
+                    ),
                     backgroundCompaction: backgroundCompactionEnabled,
                     ...(input.resumeFromSession === undefined
                       ? {}

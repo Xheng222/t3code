@@ -44,6 +44,7 @@ import {
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerProviderAuth } from "@t3tools/contracts/server";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import type { AgentInstructions } from "./agentInstructions.fork.ts";
 import * as Context from "effect/Context";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -650,6 +651,8 @@ export interface ProviderAdapterOpenSessionInput {
   readonly promptSuggestions?: Effect.Effect<boolean>;
   /** Labs flag, read live: compact a thread's context beside the turn, where the provider can. */
   readonly backgroundCompaction?: Effect.Effect<boolean>;
+  /** Read live: the user's choice of the texts T3 Code adds. Absent sends T3 Code's own. */
+  readonly agentInstructions?: Effect.Effect<AgentInstructions>;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;

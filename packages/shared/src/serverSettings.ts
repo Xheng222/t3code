@@ -246,6 +246,27 @@ function mergeModelSelectionOptionsById(input: {
   return [...merged.entries()].map(([id, value]) => ({ id, value }));
 }
 
+/** Field by field, so one patch can go to machines whose entries differ. */
+function mergeAgentInstructions(
+  current: ServerSettings["agentInstructions"],
+  patch: NonNullable<ServerSettingsPatch["agentInstructions"]>,
+): ServerSettings["agentInstructions"] {
+  return mergeSettingsEntries(
+    current,
+    Object.fromEntries(
+      Object.entries(patch).map(([id, fields]) => {
+        const { enabled, text, original } = { ...current[id], ...fields };
+        const entry = {
+          ...(enabled == null ? {} : { enabled }),
+          ...(text == null ? {} : { text }),
+          ...(original == null ? {} : { original }),
+        };
+        return [id, Object.keys(entry).length === 0 ? null : entry];
+      }),
+    ),
+  );
+}
+
 function mergeSettingsEntries<Value>(
   current: Readonly<Record<string, Value>>,
   patch: Readonly<Record<string, Value | null>>,
@@ -452,6 +473,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    agentInstructions: agentInstructionsPatch,
     mcpServers: mcpServersPatch,
     removeProjectMcpServer,
     setProjectMcpServer: projectMcpServer,
@@ -731,6 +753,14 @@ export function applyServerSettingsPatch(
           usageModelAliases: mergeSettingsEntries(
             current.usageModelAliases,
             usageModelAliasesPatch,
+          ),
+        }
+      : {}),
+    ...(agentInstructionsPatch !== undefined
+      ? {
+          agentInstructions: mergeAgentInstructions(
+            current.agentInstructions,
+            agentInstructionsPatch,
           ),
         }
       : {}),

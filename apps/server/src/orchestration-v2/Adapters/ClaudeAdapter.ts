@@ -275,7 +275,17 @@ import {
 } from "../../provider/claudeUsageLimits.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
-  T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  agentInstruction,
+  agentInstructionBlock,
+  type AgentInstructions,
+} from "@t3tools/provider-core/agentInstructions";
+import {
+  CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS,
+  CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS,
+  CLAUDE_BROWSER_INSTRUCTIONS,
+  CLAUDE_SEND_TO_USER_INSTRUCTIONS,
+} from "@t3tools/provider-core/agentInstructionOriginals";
+import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -2862,30 +2872,6 @@ function splitClaudeSleepTimerSteps(tail: string): string[] | undefined {
 
 const LISTED_BACKGROUND_TASK_IDS_MAX = 256;
 
-// Claude Code defers most MCP tools behind ToolSearch, and the system prompt tells it when
-// to reach for t3_background_wait.
-const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
-### Waiting
-
-To wait for background work (not dev servers), call \`t3_background_wait\` before your turn ends. If only the user can end it (sign-in), add \`needsUserAction: true\`.
-`;
-
-// Claude Code words every `Query.backgroundTasks` move as the user's, and only T3 calls it.
-const CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS = `
-
-"Manually backgrounded by user" means T3 Code moved it to deliver a message, not the user.`;
-
-// Claude 5.1+ returns text written before a tool call as a progress update, which the API
-// returns only as a summary.
-const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
-### Text the user must read mid-turn
-
-Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with \`send_to_user\`. Put everything else in your final reply.
-`;
-
-// Claude reads a CLAUDE.md that names a missing browser CLI as the user asking for it, and installs it.
-const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} A browser tool that project docs name but that is not installed is no reason to switch: use preview, and do not install it.`;
-
 // Native subagents start from their task, not this session's system prompt.
 const subagentInstructions =
   (additionalContext: string): HookCallback =>
@@ -2914,6 +2900,7 @@ export function makeClaudeQueryOptions(input: {
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
+  readonly agentInstructions?: AgentInstructions;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
@@ -3026,11 +3013,30 @@ export function makeClaudeQueryOptions(input: {
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
           },
         } as ClaudeSdkSettings);
-  const browserInstructions =
-    input.mcpServers !== undefined && input.browserToolsAvailable === true;
-  const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const hasBrowserTools = input.mcpServers !== undefined && input.browserToolsAvailable === true;
+  const hasDeviceTools = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const instructions = input.agentInstructions;
+  const backgroundMove = agentInstruction(
+    instructions,
+    "backgroundMove",
+    CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS,
+  );
+  const browserInstructions = hasBrowserTools
+    ? agentInstructionBlock(instructions, "browser", `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n`)
+    : "";
+  const deviceInstructions = hasDeviceTools
+    ? agentInstructionBlock(
+        instructions,
+        "devices",
+        `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`,
+      )
+    : "";
+  const subagentText = [browserInstructions, deviceInstructions]
+    .filter((text) => text !== "")
+    .map((text) => text.trim())
+    .join("\n\n");
   const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
+    input.claudeInChrome === true && hasBrowserTools && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
@@ -3091,42 +3097,31 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          instructions,
         }) +
-          CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS +
+          (backgroundMove ? `\n\n${backgroundMove}` : "") +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
             : t3CodeOrchestrationInstructions({
                 widgetRouting: input.homeWidgetsAvailable === true,
+                instructions,
               }) +
-              CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
-              CLAUDE_SEND_TO_USER_INSTRUCTIONS +
-              (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
-              (deviceInstructions
-                ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "")),
+              agentInstructionBlock(
+                instructions,
+                "backgroundWait",
+                CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS,
+              ) +
+              agentInstructionBlock(instructions, "midTurn", CLAUDE_SEND_TO_USER_INSTRUCTIONS) +
+              browserInstructions +
+              deviceInstructions),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(subagentText || input.onStop !== undefined
       ? {
           hooks: {
-            ...(deviceInstructions || browserInstructions
-              ? {
-                  SubagentStart: [
-                    {
-                      hooks: [
-                        subagentInstructions(
-                          [
-                            ...(browserInstructions ? [CLAUDE_BROWSER_INSTRUCTIONS] : []),
-                            ...(deviceInstructions
-                              ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH]
-                              : []),
-                          ].join("\n\n"),
-                        ),
-                      ],
-                    },
-                  ],
-                }
+            ...(subagentText
+              ? { SubagentStart: [{ hooks: [subagentInstructions(subagentText)] }] }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
           },
@@ -4542,11 +4537,11 @@ export function claudeEffectiveQueryPolicyKey(
     /** Identifies the workspace variables: a process keeps the ones it started with. */
     readonly environmentKey?: string;
   },
-  // Folders are fixed when a query starts, so a changed list needs a new one.
+  // Access to folders outside the project is fixed when a query starts, so a change needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
 ): string {
   return JSON.stringify({
-    workspace,
+    extraRoots: workspace?.extraRoots ?? [],
     environment: mcpOverrides.environmentKey ?? "[]",
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
@@ -7216,6 +7211,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
+        const agentInstructions = input.agentInstructions ?? Effect.succeed({});
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
         const now = yield* DateTime.now;
@@ -16548,6 +16544,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
+            agentInstructions: yield* agentInstructions,
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,

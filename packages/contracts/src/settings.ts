@@ -1280,6 +1280,25 @@ export type BackgroundActivitySettings = typeof BackgroundActivitySettings.Type;
 export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 
+/** A choice about one of the texts T3 Code adds to agent sessions. */
+export const AgentInstructionSetting = Schema.Struct({
+  /** Absent keeps the text's own default. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Sent in place of T3 Code's text. */
+  text: Schema.optionalKey(TrimmedString),
+  /** T3 Code's text when `text` was written, so Settings can tell when it changed since. */
+  original: Schema.optionalKey(TrimmedString),
+});
+export type AgentInstructionSetting = typeof AgentInstructionSetting.Type;
+
+/** Changes the named fields; null goes back to T3 Code's. */
+export const AgentInstructionSettingPatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  text: Schema.optionalKey(Schema.NullOr(TrimmedString)),
+  original: Schema.optionalKey(Schema.NullOr(TrimmedString)),
+});
+export type AgentInstructionSettingPatch = typeof AgentInstructionSettingPatch.Type;
+
 /** `on-request`: agents report only when the user asks. `auto`: they also report on their own. */
 export const AgentFeedbackMode = Schema.Literals(["off", "on-request", "auto"]);
 export type AgentFeedbackMode = typeof AgentFeedbackMode.Type;
@@ -1590,6 +1609,9 @@ export const ServerSettings = Schema.Struct({
   /** This host's telemetry choice. Set it through `server.setTelemetryTier`, which checks locks. */
   telemetryTier: SavedTelemetryTier,
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),
+  agentInstructions: Schema.Record(Schema.String, AgentInstructionSetting).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   autoUpdateProviders: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
@@ -2485,6 +2507,7 @@ export const ServerSettingsPatch = Schema.Struct({
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
+  agentInstructions: Schema.optionalKey(Schema.Record(Schema.String, AgentInstructionSettingPatch)),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   eagerMcpServers: Schema.optionalKey(Schema.Array(Schema.String)),

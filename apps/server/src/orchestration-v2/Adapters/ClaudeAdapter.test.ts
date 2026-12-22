@@ -204,6 +204,7 @@ interface ClaudeHarnessOptions {
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  readonly agentInstructions?: ProviderAdapter.ProviderAdapterOpenSessionInput["agentInstructions"];
   readonly backgroundCompaction?: boolean;
 }
 
@@ -298,6 +299,9 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     modelSelection: baseModelSelection,
     runtimePolicy: baseRuntimePolicy,
     promptSuggestions: options.promptSuggestions ?? Effect.succeed(false),
+    ...(options.agentInstructions === undefined
+      ? {}
+      : { agentInstructions: options.agentInstructions }),
     backgroundCompaction: Effect.succeed(options.backgroundCompaction === true),
   });
   const thread = yield* harness.ensureThread({
@@ -4847,6 +4851,47 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         );
       }
       assert.lengthOf(h.claude.offers(), 2);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps the process when its instructions or the project's repositories change", () =>
+    Effect.gen(function* () {
+      const instructions = yield* Ref.make<{
+        runtime?: string;
+        pullRequests?: null;
+        backgroundMove?: null;
+      }>({});
+      const h = yield* makeClaudeHarness({ agentInstructions: Ref.get(instructions) });
+      const folder = (name: string, root = "/workspace") => ({
+        name,
+        path: `${root}/${name}`,
+        isGitRepository: true,
+      });
+      const turn = (folders: ReadonlyArray<ReturnType<typeof folder>>, extraRoots: string[] = []) =>
+        h
+          .startTurn("Request", { runtimePolicy: { workspace: { folders, extraRoots } } })
+          .pipe(Effect.andThen(h.finishTurn()));
+      const appended = () =>
+        (h.claude.latestOptions()?.systemPrompt as { readonly append?: string } | undefined)
+          ?.append;
+
+      yield* turn([folder("one")]);
+      assert.include(appended(), "<pull_request_linking>");
+      assert.include(appended(), '"Manually backgrounded by user" means');
+      yield* Ref.set(instructions, {
+        runtime: "You run in the {runtime}.",
+        pullRequests: null,
+        backgroundMove: null,
+      });
+      yield* turn([folder("one"), folder("two")]);
+      assert.equal(h.claude.processCount(), 1);
+
+      yield* turn([folder("one"), folder("docs", "/elsewhere")], ["/elsewhere/docs"]);
+      assert.equal(h.claude.processCount(), 2);
+      assert.match(
+        appended() ?? "",
+        /^You run in the Claude Code harness\.\n\n<workspace_folders>[^]*<\/workspace_folders>$/,
+      );
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

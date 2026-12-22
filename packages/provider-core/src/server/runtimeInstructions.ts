@@ -1,5 +1,10 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
+import {
+  agentInstruction,
+  type AgentInstructions,
+  RUNTIME_PLACEHOLDER,
+} from "./agentInstructions.fork.ts";
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
 /** Omit feedback instructions when the tool is disabled. */
@@ -26,6 +31,7 @@ export function buildRuntimeInstructions(runtime: {
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace"> | undefined;
+  readonly instructions?: AgentInstructions | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -35,16 +41,26 @@ export function buildRuntimeInstructions(runtime: {
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
   const modelInfo = model && !isUnnamedSetting(model) ? `, as ${modelLabel}` : "";
   const effortInfo = effort && !isUnnamedSetting(effort) ? ` with ${effort} reasoning effort` : "";
-  const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
+  const originalInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
+  const runtimeInfo = runtime.instructions?.runtime
+    ? runtime.instructions.runtime.replaceAll(
+        RUNTIME_PLACEHOLDER,
+        () => `${harness} harness${modelInfo}${effortInfo}`,
+      )
+    : agentInstruction(runtime.instructions, "runtime", originalInfo);
   const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"];
-  const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
-  const linked =
+  const linking =
     runtime.pullRequestLinking === false
-      ? runtimeInfo
-      : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+      ? ""
+      : agentInstruction(runtime.instructions, "pullRequests", PULL_REQUEST_LINKING_INSTRUCTIONS);
+  const joined = (parts: ReadonlyArray<string>, separator: string) =>
+    parts.filter((part) => part !== "").join(separator);
+  return joined(
+    [joined([joined([runtimeInfo, linking], "\n\n"), feedbackLine], "\n"), workspace],
+    "\n\n",
+  );
 }
 
 const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);
