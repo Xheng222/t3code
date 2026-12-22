@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { listedWorkspace } from "@t3tools/provider-core/agentInstructions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
@@ -186,6 +187,10 @@ export const layerFromProjectStore: Layer.Layer<
         };
         if (input.includeWorkspace === false)
           return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);
+        const instructionSettings = yield* serverSettings.getSettings.pipe(
+          Effect.map((settings) => settings.agentInstructions),
+          Effect.orElseSucceed(() => ({})),
+        );
         // The turn can still run in its own cwd, as a single-folder thread does.
         const readWorkspace = workspaceFolders
           .forThread({
@@ -193,6 +198,7 @@ export const layerFromProjectStore: Layer.Layer<
             worktreePath: input.thread.worktreePath,
           })
           .pipe(
+            Effect.map((resolved) => listedWorkspace(resolved, instructionSettings)),
             Effect.catch((cause) =>
               Effect.logWarning("Could not resolve the thread's tracked folders.", cause).pipe(
                 Effect.as(undefined),
