@@ -19853,6 +19853,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             return { events: [], effects: [] };
           }
         }
+        // Checked under the thread locks: an unarchive or new work since the lookup keeps the thread.
+        if (command.onlyIfArchivedBefore !== undefined) {
+          const thread = yield* findThread(command.threadId);
+          if (thread === null || thread.deletedAt !== null) return { events: [], effects: [] };
+          const { archivedAt, lineage } = thread;
+          const expired =
+            archivedAt !== null &&
+            DateTime.isLessThanOrEqualTo(archivedAt, command.onlyIfArchivedBefore);
+          const isChild = lineage.relationshipToParent === "subagent" || lineage.sideChat === true;
+          const parent =
+            !expired && isChild && lineage.parentThreadId !== null
+              ? yield* findThread(lineage.parentThreadId)
+              : null;
+          if (!expired && (parent === null || parent.deletedAt === null)) {
+            return { events: [], effects: [] };
+          }
+          for (const threadId of [command.threadId, ...cascadeIds]) {
+            const records = yield* projectionStore
+              .getThreadRecords(
+                threadId,
+                ["runs", "runtimeRequests"],
+                UNFINISHED_WORK_RECORD_FILTER,
+              )
+              .pipe(
+                Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+              );
+            if (threadHasUnfinishedWork(records)) return { events: [], effects: [] };
+          }
+        }
         // The dispatch wrapper holds each cascaded thread's lock, so none can commit after this plan.
         const plans = [
           yield* planDeletion(command),
@@ -20508,7 +20537,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
-          (command.type === "thread.delete" && command.onlyIfUnused === true),
+          (command.type === "thread.delete" &&
+            (command.onlyIfUnused === true || command.onlyIfArchivedBefore !== undefined)),
         (_planned) =>
           new OrchestratorDispatchError({
             commandId: command.commandId,

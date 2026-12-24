@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "Archivierte Threads löschen",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "Löscht Threads und ihre Subagenten so viele Tage nach dem Archivieren endgültig, ebenso Subagenten ohne übergeordneten Thread. Läuft alle 6 Stunden im Hintergrund.",
   "aba00bc39c08e837": ["Bereits hinzugefügt auf ", ["environments"]],
   "6b938dd7b55e7e27": ["Nicht verfügbar auf ", ["environments"]],
   "ecdeb9d97d70c1e8": "Wo der Agent läuft",

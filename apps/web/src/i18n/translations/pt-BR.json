@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "Excluir threads arquivadas",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "Exclui permanentemente as threads e seus subagentes este número de dias após o arquivamento, além de subagentes sem thread principal. É executado em segundo plano a cada 6 horas.",
   "aba00bc39c08e837": ["Já adicionado em ", ["environments"]],
   "6b938dd7b55e7e27": ["Não disponível em ", ["environments"]],
   "ecdeb9d97d70c1e8": "Onde o agente é executado",

@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "Ta bort arkiverade trådar",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "Tar permanent bort trådar och deras underagenter så här många dagar efter arkivering, samt underagenter utan överordnad tråd. Körs i bakgrunden var sjätte timme.",
   "aba00bc39c08e837": ["Redan tillagd på ", ["environments"]],
   "6b938dd7b55e7e27": ["Inte tillgänglig på ", ["environments"]],
   "ecdeb9d97d70c1e8": "Var agenten körs",

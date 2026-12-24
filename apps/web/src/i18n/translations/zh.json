@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "删除已归档会话",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "永久删除归档超过设定天数的会话及其子智能体，以及失去父会话的子智能体。每 6 小时检查一次。",
   "aba00bc39c08e837": ["已添加到 ", ["environments"]],
   "6b938dd7b55e7e27": ["在 ", ["environments"], " 上不可用"],
   "ecdeb9d97d70c1e8": "智能体的运行环境",

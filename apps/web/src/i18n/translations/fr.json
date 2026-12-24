@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "Supprimer les fils archivés",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "Supprime définitivement les fils et leurs sous-agents ce nombre de jours après l'archivage, ainsi que les sous-agents sans fil parent. S'exécute en arrière-plan toutes les 6 heures.",
   "aba00bc39c08e837": ["Déjà ajouté sur ", ["environments"]],
   "6b938dd7b55e7e27": ["Non disponible sur ", ["environments"]],
   "ecdeb9d97d70c1e8": "Où l'agent s'exécute",

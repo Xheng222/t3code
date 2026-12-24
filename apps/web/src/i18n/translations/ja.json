@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "アーカイブ済みのスレッドを削除",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "アーカイブから設定した日数が過ぎたスレッドとそのサブエージェント、親のないサブエージェントを完全に削除します。6 時間ごとにバックグラウンドで実行されます。",
   "aba00bc39c08e837": [["environments"], " に追加済み"],
   "6b938dd7b55e7e27": [["environments"], " では利用できません"],
   "ecdeb9d97d70c1e8": "エージェントの実行環境",

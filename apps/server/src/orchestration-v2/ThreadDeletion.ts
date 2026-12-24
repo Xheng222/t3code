@@ -285,11 +285,14 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       request: { type: "attachment.cleanup", attachmentIds },
     });
   }
-  effects.push({
-    id: `effect:${command.commandId}:thread-content.purge`,
-    commandId: command.commandId,
-    threadId: command.threadId,
-    request: { type: "thread-content.purge" },
-  });
+  // Automatic deletion runs in a storage pass, whose own purge clears the content at its pace.
+  if (command.onlyIfArchivedBefore === undefined) {
+    effects.push({
+      id: `effect:${command.commandId}:thread-content.purge`,
+      commandId: command.commandId,
+      threadId: command.threadId,
+      request: { type: "thread-content.purge" },
+    });
+  }
   return { events, effects };
 });

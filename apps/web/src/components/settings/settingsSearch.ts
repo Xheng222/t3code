@@ -321,6 +321,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "storage-archived-threads-delete",
+    title: msg("Delete archived threads"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("automatically remove old archive threads subagents retention days disk storage cleanup"),
+    ],
+  },
+  {
     id: "storage-turn-snapshots-record",
     title: msg("Record turn snapshots"),
     to: "/settings/maintenance",

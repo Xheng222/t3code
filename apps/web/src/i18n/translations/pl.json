@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "Usuwaj zarchiwizowane wątki",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "Trwale usuwa wątki i ich podagentów po tylu dniach od zarchiwizowania oraz podagentów bez wątku nadrzędnego. Działa w tle co 6 godzin.",
   "aba00bc39c08e837": ["Już dodano w: ", ["environments"]],
   "6b938dd7b55e7e27": ["Niedostępne w: ", ["environments"]],
   "ecdeb9d97d70c1e8": "Gdzie działa agent",

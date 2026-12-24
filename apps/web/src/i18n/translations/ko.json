@@ -1,4 +1,7 @@
 {
+  "5a4ae65bbd557712": "보관된 스레드 삭제",
+  "4714a45c4464630d": "automatically remove old archive threads subagents retention days disk storage cleanup",
+  "17391fac44b61131": "보관한 지 설정한 일수가 지난 스레드와 하위 에이전트, 그리고 상위 스레드가 없는 하위 에이전트를 영구 삭제합니다. 6시간마다 백그라운드에서 실행됩니다.",
   "aba00bc39c08e837": [["environments"], "에 이미 추가됨"],
   "6b938dd7b55e7e27": [["environments"], "에서 사용할 수 없음"],
   "ecdeb9d97d70c1e8": "에이전트 실행 환경",

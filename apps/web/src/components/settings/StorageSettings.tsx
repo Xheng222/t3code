@@ -132,11 +132,13 @@ function RetentionControl({
   value,
   onChange,
   minimum = 1,
+  initialDays = 8,
 }: {
   label: string;
   value: number | null;
   onChange: (value: number | null, onFailed: () => void) => void;
   minimum?: number;
+  initialDays?: number;
 }) {
   const gt = useGT();
   const [draft, setDraft] = useState(value);
@@ -303,7 +305,7 @@ function RetentionControl({
         onMouseDown={(event) => event.preventDefault()}
         onCheckedChange={(enabled) => {
           if (enabled) {
-            setDraft(8);
+            setDraft(initialDays);
             setEnabling("draft");
           } else switchOff();
         }}
@@ -956,6 +958,36 @@ export function WorktreeCleanupSection() {
   );
 }
 
+function ArchivedThreadsSection() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+
+  return (
+    <SettingsSection id="storage-archived-threads" title={gt`Archived threads`}>
+      <AnimatedHeight>
+        <SettingsRow
+          serverScoped
+          settingKeys={["deleteArchivedThreadsAfterDays"]}
+          {...setting("storage-archived-threads-delete")}
+          description={gt`Permanently delete threads and their subagents this many days after archiving, and subagents left without a parent. Runs in the background every 6 hours.`}
+          control={
+            <RetentionControl
+              label={gt`Delete archived threads`}
+              value={settings.deleteArchivedThreadsAfterDays}
+              initialDays={30}
+              onChange={(deleteArchivedThreadsAfterDays, onFailed) =>
+                updateSettings({ deleteArchivedThreadsAfterDays }, { onFailed })
+              }
+            />
+          }
+        />
+      </AnimatedHeight>
+    </SettingsSection>
+  );
+}
+
 /** Retention for logs and captures, and the manual cleanup run, which covers worktrees too. */
 export function StorageCleanupSections() {
   const gt = useGT();
@@ -1048,6 +1080,7 @@ export function StorageCleanupSections() {
         </AnimatedHeight>
       </SettingsSection>
       <CleanupSection />
+      <ArchivedThreadsSection />
       <TurnSnapshotsSection />
       {databaseStorageNotice}
     </>

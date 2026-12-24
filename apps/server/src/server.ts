@@ -291,6 +291,7 @@ import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 import * as TurnPresentationDelay from "./orchestration-v2/TurnPresentationDelay.fork.ts";
+import * as ThreadExpiry from "./orchestration-v2/ThreadExpiry.fork.ts";
 import * as TurnSnapshots from "./orchestration-v2/TurnSnapshots.fork.ts";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
@@ -840,6 +841,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
     Layer.provide(layerServerRestart),
+    Layer.provide(ThreadExpiry.layer),
   ),
   layerThreadPullRequestWorker,
   KeepAwake.layer,

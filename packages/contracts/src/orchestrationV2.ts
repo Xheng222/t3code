@@ -3778,6 +3778,11 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     /** Delete only a thread with no runs and no messages; otherwise succeed without a change. */
     onlyIfUnused: Schema.optional(Schema.Boolean),
+    /**
+     * Delete only an idle thread that was archived by this time or whose parent is deleted;
+     * otherwise succeed without a change. The database's own maintenance clears its content.
+     */
+    onlyIfArchivedBefore: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.settle"),
