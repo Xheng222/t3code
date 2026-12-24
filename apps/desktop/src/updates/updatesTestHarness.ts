@@ -52,6 +52,8 @@ export interface UpdatesHarnessOptions {
   readonly wslBackend?: boolean;
   readonly metered?: boolean;
   readonly alwaysOn?: boolean;
+  /** False keeps the shipped default. */
+  readonly backgroundDownloads?: false;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -330,6 +332,11 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   });
 
   const layer = DesktopUpdates.layer.pipe(
+    Layer.provide(
+      options.backgroundDownloads === false
+        ? Layer.empty
+        : Layer.succeed(DesktopUpdates.BackgroundDownloads, true),
+    ),
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(layerFileSystem),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),

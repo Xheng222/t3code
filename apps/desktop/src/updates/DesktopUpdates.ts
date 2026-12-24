@@ -81,6 +81,12 @@ const UPDATE_CHECK_WAIT = Duration.seconds(90);
 // an old-version launch in that window is not a failed install.
 const INSTALL_APPLY_GRACE_MS = 5 * 60_000;
 
+/** Off in the shipped app: a poll only offers an update. Upstream's tests turn it on. */
+export const BackgroundDownloads = Context.Reference<boolean>(
+  "@t3tools/desktop/updates/DesktopUpdates/BackgroundDownloads",
+  { defaultValue: () => false },
+);
+
 type UpdateAction = "check" | "download" | "install" | "install-recovery" | "channel";
 
 interface DesktopPreparedUpdateInstallResult extends DesktopUpdateActionResult {
@@ -435,6 +441,7 @@ export const make = Effect.gen(function* () {
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const alwaysOn = yield* DesktopAlwaysOn.DesktopAlwaysOn;
   const networkCost = yield* DesktopNetworkCost.DesktopNetworkCost;
+  const backgroundDownloads = yield* BackgroundDownloads;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -1327,6 +1334,7 @@ export const make = Effect.gen(function* () {
       if (!(yield* checkForUpdates(`${poller}-retry`)) || (yield* Ref.get(lastCheckFailedRef)))
         return;
     }
+    if (!backgroundDownloads) return;
     const state = yield* Ref.get(updateStateRef);
     if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
     // The offer stays on screen, so the user can still download it by hand.

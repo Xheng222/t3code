@@ -231,6 +231,7 @@ describe("DesktopUpdates", () => {
   it.effect.each([
     ["on a metered network", { metered: true }],
     ["on a machine that is not always on", { alwaysOn: false }],
+    ["in the shipped app", { backgroundDownloads: false }],
   ] as const)("offers but does not download in the background %s", ([, options]) => {
     const harness = makeHarness({
       ...options,
