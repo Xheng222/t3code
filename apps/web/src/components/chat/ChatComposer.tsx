@@ -5,6 +5,7 @@ import { recordingFile } from "../files/voiceWaveform";
 import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
+import { useRevealHold } from "./replyReveal.fork";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
@@ -859,16 +860,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
+  const requestIds = [
+    ...pendingApprovals.map((request) => request.requestId),
+    ...incomingPendingUserInputs.map((request) => request.requestId),
+  ];
   const {
-    heldRequestIds,
+    heldRequestIds: typingHeldRequestIds,
     onDraftChange: onTypingGuardDraftChange,
     onFocus: onTypingGuardFocus,
     onBlur: onTypingGuardBlur,
     onSend: onTypingGuardSend,
-  } = useComposerTypingGuard(composerDraftTargetKey, [
-    ...pendingApprovals.map((request) => request.requestId),
-    ...incomingPendingUserInputs.map((request) => request.requestId),
-  ]);
+  } = useComposerTypingGuard(composerDraftTargetKey, requestIds);
+  const heldRequestIds = useRevealHold(
+    activeThreadId ? scopedThreadKey({ environmentId, threadId: activeThreadId }) : "",
+    requestIds,
+    typingHeldRequestIds,
+  );
   // A layout effect so the timeline never paints a held approval as answerable.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes held requests to the timeline without lifting per-keystroke typing state
   useLayoutEffect(() => {

@@ -1,4 +1,5 @@
 import { use, useState } from "react";
+import { useReportReveal } from "./replyReveal.fork";
 import { useRowPresentationPending, useTimelineSettling } from "./timelineMotion.fork";
 import { TimelineRowActivityCtx, TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { ForkTimelineRowCtx } from "./timelineRowContext.fork";
@@ -30,6 +31,7 @@ export function useForkAssistantText(
   const paused = forkCtx.presentationPaused || settling;
   if (!paused && heldText !== incomingText) setHeldText(incomingText);
   const text = paused ? heldText : incomingText;
+  useReportReveal(ctx.threadRef, text !== incomingText);
   return {
     text,
     streamingProps: {

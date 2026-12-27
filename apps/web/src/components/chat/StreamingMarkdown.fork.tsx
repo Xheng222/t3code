@@ -8,6 +8,7 @@ import {
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import ChatMarkdown from "../ChatMarkdown";
+import { useReportReveal } from "./replyReveal.fork";
 import { createStreamingPresentation } from "./streamingPresentation.fork";
 import { createStreamingReveal } from "./streamingReveal.fork";
 import { STREAMING_FADE_DURATION_MS } from "./streamingFade.fork";
@@ -93,6 +94,7 @@ function PresentedMarkdown({
   const streaming = markdown.isStreaming === true;
   const active = streaming || pending;
   const showsAll = immediate || reducedMotion;
+  useReportReveal(markdown.threadRef, pending);
   // While text streams, Markdown renders a few lines ahead of the reveal, not every packet.
   const text =
     streaming && !showsAll && markdown.text.startsWith(rendered) ? rendered : markdown.text;
